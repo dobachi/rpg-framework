@@ -34,13 +34,13 @@ local function refresh()
 	local gui = U.Screen.gui
 	local battle = U.BattleScreen.frame
 	local enabled = RPG:GetAttribute("DebugEnabled") == true
-	-- ボタンの位置：小さい画面では右上（1行バーの下）。お知らせは画面下から伸びるので重ならない。
+	-- ボタンの位置：小さい画面では右上（1行バーの下、「メニュー」ボタンの左）。お知らせは画面下から伸びるので重ならない。
 	-- それ以外の画面では右端の中ほど
 	if U.Screen.compact then
 		local barScale = U.Hud.strip:FindFirstChildOfClass("UIScale")
-		local y = 8 + U.Hud.BAR_H * (barScale and barScale.Scale or 1) + 4 + 44 -- 「メニュー」ボタンの下
+		local y = 8 + U.Hud.BAR_H * (barScale and barScale.Scale or 1) + 4
 		button.AnchorPoint = Vector2.new(1, 0)
-		button.Position = UDim2.new(1, -8, 0, y)
+		button.Position = UDim2.new(1, -8 - 96 - 6, 0, y) -- 「メニュー」ボタンの左（同じ高さ。下に置くと長いお知らせに重なる）
 	else
 		button.AnchorPoint = Vector2.new(1, 0.5)
 		button.Position = UDim2.new(1, -8, 0.5, 0)
@@ -51,6 +51,7 @@ local function refresh()
 		and not panel.Visible
 		and not U.MessageWindow.frame.Visible
 		and not U.MenuScreen.frame.Visible
+		and not (U.Screen.compact and U.Shop.frame.Visible) -- 小さい画面ではお店の画面と重なる
 	if not enabled or battle.Visible then
 		panel.Visible = false
 	end
@@ -183,6 +184,7 @@ function DebugPanel.init()
 	U.BattleScreen.frame:GetPropertyChangedSignal("Visible"):Connect(refresh)
 	panel:GetPropertyChangedSignal("Visible"):Connect(refresh)
 	U.MessageWindow.frame:GetPropertyChangedSignal("Visible"):Connect(refresh)
+	U.Shop.frame:GetPropertyChangedSignal("Visible"):Connect(refresh)
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(refresh)
 	DebugPanel.refresh = refresh
 	refresh()

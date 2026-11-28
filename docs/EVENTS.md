@@ -9,6 +9,9 @@
 | `src/game/Data/CommonEvents.luau` | コモンイベント（いろいろなイベントから呼ぶ共通の流れ。例：宿屋） |
 | `src/game/Data/Shops.luau` | お店の品ぞろえ |
 | `src/game/Data/Quests.luau` | クエスト（題名・倒す敵と数・報酬） |
+| `src/game/Data/Areas.luau` | 地域（Warp の行き先） |
+
+道具・技・装備・状態・敵・地域の表の書き方は `DATABASE.md`。
 
 ## 1. イベント
 
@@ -44,7 +47,7 @@ Events.Sign = {                       -- キー（Sign）がイベントの Id�
 | `{ Flag = "名前" }` / `{ NotFlag = "名前" }` | フラグが ON / OFF |
 | `{ Var = "名前", Min = 1, Max = 3 }` | 変数が Min 以上・Max 以下（片方だけでもよい） |
 | `{ SelfFlag = "A" }` / `{ NotSelfFlag = "A" }` | このイベントのセルフフラグ（A〜D など）が ON / OFF |
-| `{ Item = "Herb", Min = 2 }` | アイテムを Min 個以上（省くと1個）。装備は装備中なら1個 |
+| `{ Item = "Herb", Min = 2 }` | 持ち物（道具・武器・防具）を Min 個以上（省くと1個） |
 | `{ Gold = 100 }` | お金が 100 以上 |
 | `{ Level = 5 }` | レベルが 5 以上 |
 | `{ Quest = "GoblinHunt", State = "active" }` | クエストの状態：`none` 受注前 / `active` 進行中 / `ready` 報告待ち / `done` 完了 |
@@ -67,15 +70,18 @@ Events.Sign = {                       -- キー（Sign）がイベントの Id�
 | `{ SetSelfFlag = "A" }` | このイベントのセルフフラグを ON（`Value = false` で OFF） |
 | `{ GiveGold = 10 }` | お金を渡す |
 | `{ TakeGold = 10 }` | お金をもらう。足りなければもらわず、`Result` が 0 になる（足りれば 1） |
-| `{ GiveItem = "Herb", Count = 2 }` | アイテムを渡す（装備品は装備する） |
+| `{ GiveItem = "Herb", Count = 2 }` | 道具・武器・防具を渡す（武器・防具は、何も装備していなければ装備する） |
+| `{ TakeItem = "Herb", Count = 1 }` | もらう。足りなければもらわず、`Result` が 0 になる（足りれば 1） |
 | `{ GiveExp = 30 }` | 経験値を渡す（レベルが上がれば文章が出る） |
-| `{ Heal = true }` | HP・MP を全回復 |
+| `{ Heal = true }` | HP・MP を全回復し、状態も治す |
 | `{ StartQuest = "Id" }` | クエストを受注（いまの順番のクエストで、受注前のときだけ） |
 | `{ CompleteQuest = "Id" }` | クエストを報告して報酬を渡す（報告待ちのときだけ） |
 | `{ OpenShop = "Village" }` | お店を開く（品ぞろえは `Data/Shops`） |
 | `{ Common = "Inn" }` | コモンイベントを呼ぶ |
 | `{ Ending = true }` | エンディングを始める（まだ見ていないときだけ） |
 | `{ Wait = 1 }` | 秒数だけ待つ（10 秒まで） |
+| `{ Warp = "Village" }` / `{ Warp = "Village.Inn" }` | 地域の出発点・名前を付けた場所へ移動（画面を暗くしてから移す） |
+| `{ SetRespawn = "Village.Inn" }` | 全滅したときに戻る場所を決める（セーブする） |
 
 知らないコマンド（書き間違い）があると、そこでイベントを終え、Studio の出力に警告を出す。
 

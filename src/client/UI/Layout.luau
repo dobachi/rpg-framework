@@ -84,6 +84,9 @@ function Layout.apply()
 		end
 	end
 	Layout.refreshFieldWindows()
+	if U.MenuScreen and U.MenuScreen.frame then
+		U.MenuScreen.refresh() -- 「メニュー」ボタンとメニューの位置も画面の大きさで変わる
+	end
 	if U.DebugPanel then
 		U.DebugPanel.refresh() -- 「フェーズ」ボタンの位置も画面の大きさで変わる
 	end

@@ -15,6 +15,7 @@ local ORDER = {
 	"Quests",
 	"Story",
 	"Town",
+	"FieldMenu", -- フィールドのメニュー（道具・呪文・装備）
 	"Events", -- イベント（会話・依頼・お店・宿屋など。中身は Data/Events）
 	"Debug",
 	"TestHook",

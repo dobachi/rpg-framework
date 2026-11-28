@@ -66,11 +66,35 @@ function Abilities.check(player, kind: string, id: string, place: string): (bool
 	return false, "それは使えない。"
 end
 
+-- 回復だけの効果で、HP・MP がもう満タンか（フィールドでは使っても無駄なので止める）
+local function nothingToRecover(player, def): boolean
+	local any = false
+	for _, e in ipairs(def.Effects or {}) do
+		if e.RecoverHP ~= nil then
+			any = true
+			if player:GetAttribute("HP") < player:GetAttribute("MaxHP") then
+				return false
+			end
+		elseif e.RecoverMP ~= nil then
+			any = true
+			if player:GetAttribute("MP") < player:GetAttribute("MaxMP") then
+				return false
+			end
+		else
+			return false
+		end
+	end
+	return any
+end
+
 -- 使う。enemy は戦闘の相手（フィールドでは nil）
 function Abilities.use(player, kind: string, id: string, place: string, enemy: Enemy?): Outcome
 	local ok, why, def = Abilities.check(player, kind, id, place)
 	if not ok then
 		return { ok = false, message = why }
+	end
+	if place == "field" and nothingToRecover(player, def) then
+		return { ok = false, message = "今は使う必要がない。" }
 	end
 	local name = player.DisplayName
 	local head

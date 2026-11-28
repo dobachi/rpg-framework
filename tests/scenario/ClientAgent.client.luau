@@ -115,6 +115,35 @@ function actions.subMenu(kind)
 	return st
 end
 
+-- フィールドのメニュー: 開く（page）・様子・項目を押す・閉じる・サーバーに直接頼む（偽の頼みを調べる）
+function actions.menuOpen(page)
+	UI.MenuScreen.open(page)
+	task.wait(0.3)
+	return UI.MenuScreen.state()
+end
+function actions.menuPress(id)
+	local ok = UI.MenuScreen.press(id)
+	task.wait(0.5)
+	local st = UI.MenuScreen.state()
+	st.pressed = ok
+	return st
+end
+function actions.menuClose()
+	UI.MenuScreen.close()
+	task.wait(0.2)
+	return UI.MenuScreen.state()
+end
+function actions.menuState()
+	task.wait(0.2)
+	local st = UI.MenuScreen.state()
+	st.buttonVisible = gui.MenuButton.Visible
+	return st
+end
+function actions.menuRaw(req)
+	task.wait(0.3) -- サーバーの連打よけの間隔より空ける
+	return Remotes.MenuAction:InvokeServer(req)
+end
+
 function actions.shopVisible()
 	task.wait(0.3)
 	return gui.Shop.Visible
@@ -226,7 +255,18 @@ function actions.layout(scene, phone)
 		)
 	end
 	local wins = {}
-	for _, n in ipairs({ "HUD", "HudBar", "Quest", "Notice", "Shop", "Talk", "DebugButton", "DebugPanel" }) do
+	for _, n in ipairs({
+		"HUD",
+		"HudBar",
+		"Quest",
+		"Notice",
+		"Shop",
+		"Talk",
+		"MenuButton",
+		"Menu",
+		"DebugButton",
+		"DebugPanel",
+	}) do
 		local w = gui:FindFirstChild(n)
 		if w and w.Visible then
 			table.insert(wins, w)

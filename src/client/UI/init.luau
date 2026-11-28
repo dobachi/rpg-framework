@@ -12,6 +12,7 @@ local ORDER = {
 	"Notice",
 	"Shop",
 	"MessageWindow", -- 会話窓（イベント）
+	"MenuScreen", -- フィールドのメニュー（道具・呪文・装備・強さ）
 	"Layout",
 	"DebugPanel",
 	"Ending",

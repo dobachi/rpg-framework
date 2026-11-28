@@ -31,10 +31,13 @@ function QuestTracker.refresh()
 	else
 		label.Text = ("クエスト：%s\n達成！ %sに報告しよう"):format(q.Title, q.Giver or "依頼人")
 	end
-	-- 戦闘画面が出ている間と、小さい画面でお店を開いている間は隠す
+	-- 戦闘画面が出ている間・メニューを開いている間と、小さい画面でお店を開いている間は隠す
 	local battle = U.BattleScreen and U.BattleScreen.frame
 	local shop = U.Shop and U.Shop.frame
-	win.Visible = not (battle and battle.Visible) and not (U.Screen.compact and shop and shop.Visible)
+	local menu = U.MenuScreen and U.MenuScreen.frame
+	win.Visible = not (battle and battle.Visible)
+		and not (U.Screen.compact and shop and shop.Visible)
+		and not (menu and menu.Visible)
 end
 
 function QuestTracker.init()

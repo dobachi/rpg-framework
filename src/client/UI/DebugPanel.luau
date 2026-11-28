@@ -38,7 +38,7 @@ local function refresh()
 	-- それ以外の画面では右端の中ほど
 	if U.Screen.compact then
 		local barScale = U.Hud.strip:FindFirstChildOfClass("UIScale")
-		local y = 8 + U.Hud.BAR_H * (barScale and barScale.Scale or 1) + 4
+		local y = 8 + U.Hud.BAR_H * (barScale and barScale.Scale or 1) + 4 + 44 -- 「メニュー」ボタンの下
 		button.AnchorPoint = Vector2.new(1, 0)
 		button.Position = UDim2.new(1, -8, 0, y)
 	else
@@ -46,7 +46,11 @@ local function refresh()
 		button.Position = UDim2.new(1, -8, 0.5, 0)
 	end
 	-- 会話中も隠す（小さい画面では会話窓と重なる。会話中に飛ぶ必要もない）
-	button.Visible = enabled and not battle.Visible and not panel.Visible and not U.MessageWindow.frame.Visible
+	button.Visible = enabled
+		and not battle.Visible
+		and not panel.Visible
+		and not U.MessageWindow.frame.Visible
+		and not U.MenuScreen.frame.Visible
 	if not enabled or battle.Visible then
 		panel.Visible = false
 	end

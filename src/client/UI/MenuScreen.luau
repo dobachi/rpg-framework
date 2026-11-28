@@ -10,6 +10,7 @@ local Lib = RPG:WaitForChild("Lib")
 local DB = require(Lib:WaitForChild("GameDB"))
 local Stats = require(Lib:WaitForChild("Stats"))
 local Database = require(Lib:WaitForChild("Database"))
+local EquipLook = require(Lib:WaitForChild("EquipLook"))
 local MenuAction = RPG:WaitForChild("Remotes"):WaitForChild("MenuAction")
 local player = Players.LocalPlayer
 
@@ -21,7 +22,17 @@ local title, backBtn, list, status
 local page = "main"
 local entries = {} -- いま出ている項目 { id, button }
 
-local TITLES = { main = "メニュー", item = "道具", skill = "呪文", equip = "装備", status = "強さ" }
+local TITLES = {
+	main = "メニュー",
+	item = "道具",
+	skill = "呪文",
+	equip = "装備",
+	["equip:Weapon"] = "武器を選ぶ",
+	["equip:Armor"] = "防具を選ぶ",
+	status = "強さ",
+}
+local PARAM_NAMES = { Atk = "攻撃", Def = "防御", MaxHP = "最大HP", MaxMP = "最大MP" }
+local PARAM_ORDER = { "Atk", "Def", "MaxHP", "MaxMP" }
 
 local function blocked()
 	return player:GetAttribute("InBattle") or player:GetAttribute("InEvent") or player:GetAttribute("InEnding")
@@ -48,25 +59,48 @@ local function label(order, text, color)
 	}, list)
 end
 
-local function entry(order, id, text, active, onPress)
+-- 項目のボタン。opts = { height, look（絵にする見た目）, rich（文字に色を付ける） }
+local function entry(order, id, text, active, onPress, opts)
 	local Kit = U.Kit
+	opts = opts or {}
+	local h = opts.height or 44
 	local b = Kit.make("TextButton", {
 		Name = id,
 		LayoutOrder = order,
-		Size = UDim2.new(1, -8, 0, 44),
+		Size = UDim2.new(1, -8, 0, h),
 		BackgroundTransparency = 1,
 		Font = Kit.FONT,
 		TextSize = 22,
 		TextColor3 = active and Kit.WHITE or Color3.fromRGB(130, 130, 130),
 		Text = "  " .. text,
 		TextXAlignment = Enum.TextXAlignment.Left,
+		TextWrapped = true,
+		RichText = opts.rich == true,
 		AutoButtonColor = active,
 		Active = active,
 	}, list)
+	local textLabel = nil
+	if opts.look ~= nil then
+		-- 左に絵（装備の形を映す）、その右に文字。ボタン自身の文字は空にする
+		local icon = EquipLook.viewport(opts.look, UDim2.fromOffset(h - 8, h - 8))
+		icon.Position = UDim2.fromOffset(4, 4)
+		icon.Parent = b
+		textLabel = Kit.text({
+			Name = "Label",
+			Position = UDim2.fromOffset(h + 4, 0),
+			Size = UDim2.new(1, -(h + 8), 1, 0),
+			TextSize = 20,
+			TextWrapped = true,
+			RichText = opts.rich == true,
+			TextColor3 = b.TextColor3,
+			Text = text,
+		}, b)
+		b.Text = ""
+	end
 	if active then
 		b.Activated:Connect(onPress)
 	end
-	table.insert(entries, { id = id, button = b, press = active and onPress or nil })
+	table.insert(entries, { id = id, button = b, label = textLabel, press = active and onPress or nil })
 	return b
 end
 
@@ -126,34 +160,117 @@ local function skillPage()
 	end
 end
 
-local function equipPage()
-	local inv = U.Hud.inventory()
-	local order = 0
-	for _, slot in ipairs({ { "Weapon", "武器", DB.weapons }, { "Armor", "防具", DB.armors } }) do
-		local key, name, tbl = slot[1], slot[2], slot[3]
-		order += 1
-		label(order, name, U.Kit.GOLD)
-		local ids = {}
-		for id in pairs(tbl) do
-			if (inv[id] or 0) > 0 then
-				table.insert(ids, id)
-			end
+-- 装備の特徴の、その能力の値（無ければ 0）
+local function bonusOf(def, param)
+	local v = 0
+	for _, tr in ipairs(def and def.Traits or {}) do
+		if tr.Param == param then
+			v += tr.Value
 		end
-		table.sort(ids)
-		local current = player:GetAttribute(key) or ""
-		for _, id in ipairs(ids) do
-			order += 1
-			local def = tbl[id]
-			local mark = (id == current) and "E " or "   "
-			entry(order, id, ("%s%s　%s"):format(mark, def.Name, def.Desc or ""), id ~= current, function()
-				request({ action = "equip", slot = key, id = id })
-			end)
-		end
-		order += 1
-		entry(order, "Remove" .. key, ("（%sを外す）"):format(name), current ~= "", function()
-			request({ action = "equip", slot = key, id = "" })
-		end)
 	end
+	return v
+end
+
+-- いまの能力の合計（装備・状態の分を含む）
+local function total(param)
+	local a = function(k)
+		return player:GetAttribute(k) or 0
+	end
+	if param == "Atk" then
+		return a("Atk") + a("EquipAtk")
+	elseif param == "Def" then
+		return a("Def") + a("EquipDef")
+	end
+	return a(param)
+end
+
+-- 替えたらどう変わるか（「攻撃 18 → 23（+5）」。上がるは緑・下がるは赤）。変わらなければ「変化なし」
+local function diffText(current, candidate)
+	local parts = {}
+	for _, param in ipairs(PARAM_ORDER) do
+		local delta = bonusOf(candidate, param) - bonusOf(current, param)
+		if delta ~= 0 or bonusOf(candidate, param) ~= 0 then
+			local now = total(param)
+			local color = delta > 0 and "#7CFC7C" or (delta < 0 and "#FF7C7C" or "#BBBBBB")
+			table.insert(
+				parts,
+				('%s %d → <font color="%s">%d（%s%d）</font>'):format(
+					PARAM_NAMES[param],
+					now,
+					color,
+					now + delta,
+					delta >= 0 and "+" or "",
+					delta
+				)
+			)
+		end
+	end
+	return #parts > 0 and table.concat(parts, "　") or "変化なし"
+end
+
+local SLOTS = {
+	{
+		key = "Weapon",
+		name = "武器",
+		tbl = function()
+			return DB.weapons
+		end,
+	},
+	{
+		key = "Armor",
+		name = "防具",
+		tbl = function()
+			return DB.armors
+		end,
+	},
+}
+
+-- 装備欄: 武器・防具の欄（絵・名前・強さ）。押すとその種類の候補
+local function equipPage()
+	for i, slot in ipairs(SLOTS) do
+		local id = player:GetAttribute(slot.key) or ""
+		local def = slot.tbl()[id]
+		local text = def and ("%s　%s\n%s"):format(slot.name, def.Name, def.Desc or "")
+			or ("%s　（なし）"):format(slot.name)
+		entry(i, slot.key, text, true, function()
+			MenuScreen.open("equip:" .. slot.key)
+		end, { height = 64, look = def and def.Look or false })
+	end
+end
+
+-- その種類の候補（持っているもの）と「外す」。替えたらどう変わるかを出す
+local function slotPage(slotKey)
+	local slot = slotKey == "Weapon" and SLOTS[1] or SLOTS[2]
+	local tbl = slot.tbl()
+	local inv = U.Hud.inventory()
+	local currentId = player:GetAttribute(slot.key) or ""
+	local current = tbl[currentId]
+	local ids = {}
+	for id in pairs(tbl) do
+		if (inv[id] or 0) > 0 then
+			table.insert(ids, id)
+		end
+	end
+	table.sort(ids)
+	for i, id in ipairs(ids) do
+		local def = tbl[id]
+		local isCurrent = id == currentId
+		local text = isCurrent and ("%s　（装備中）"):format(def.Name)
+			or ("%s\n%s"):format(def.Name, diffText(current, def))
+		entry(i, id, text, not isCurrent, function()
+			request({ action = "equip", slot = slot.key, id = id })
+		end, { height = 56, look = def.Look, rich = true })
+	end
+	entry(
+		#ids + 1,
+		"Remove" .. slot.key,
+		("%sを外す\n%s"):format(slot.name, diffText(current, nil)),
+		currentId ~= "",
+		function()
+			request({ action = "equip", slot = slot.key, id = "" })
+		end,
+		{ height = 56, rich = true, look = false } -- 絵の枠は空（ほかの行と文字の位置をそろえる）
+	)
 end
 
 local function statusPage()
@@ -206,6 +323,8 @@ render = function()
 		skillPage()
 	elseif page == "equip" then
 		equipPage()
+	elseif page == "equip:Weapon" or page == "equip:Armor" then
+		slotPage(page:sub(7))
 	elseif page == "status" then
 		statusPage()
 	else
@@ -237,7 +356,13 @@ end
 function MenuScreen.state()
 	local out = { visible = MenuScreen.frame.Visible, page = page, status = status.Text, entries = {}, text = "" }
 	for _, e in ipairs(entries) do
-		table.insert(out.entries, { id = e.id, text = e.button.Text, active = e.press ~= nil })
+		local icon = e.button:FindFirstChild("Icon")
+		table.insert(out.entries, {
+			id = e.id,
+			text = e.label and e.label.Text or e.button.Text,
+			active = e.press ~= nil,
+			icon = icon ~= nil and icon:FindFirstChildOfClass("Model") ~= nil, -- 絵に装備の形が映っているか
+		})
 	end
 	for _, c in ipairs(list:GetChildren()) do
 		if c:IsA("TextLabel") then
@@ -323,6 +448,8 @@ function MenuScreen.init()
 	backBtn.Activated:Connect(function()
 		if page == "main" then
 			MenuScreen.close()
+		elseif page:sub(1, 6) == "equip:" then
+			MenuScreen.open("equip") -- 候補から装備欄へ戻る
 		else
 			MenuScreen.open("main")
 		end

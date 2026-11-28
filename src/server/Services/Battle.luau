@@ -96,10 +96,9 @@ function Battle.finish(player, result, log: { LogLine })
 			S.States.clear(player) -- 復活したら状態も治る
 			player:SetAttribute("HP", player:GetAttribute("MaxHP"))
 			player:SetAttribute("MP", player:GetAttribute("MaxMP"))
-			local spawn = workspace:FindFirstChildOfClass("SpawnLocation")
 			local char = player.Character
-			if spawn and char then
-				char:PivotTo(spawn.CFrame + Vector3.new(0, 4, 0))
+			if char then
+				char:PivotTo(S.Areas.respawnCFrame(player)) -- 最後に決めた場所（宿屋など）か、スポーン地点
 			end
 			S.PlayerData.setFrozen(player, false)
 			player:SetAttribute("Downed", false)

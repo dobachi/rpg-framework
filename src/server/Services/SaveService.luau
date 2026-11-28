@@ -15,6 +15,7 @@ SaveService.Fields = {
 	Gold = "number",
 	Weapon = "string",
 	Armor = "string",
+	Respawn = "string", -- 全滅したときに戻る場所
 	QuestIndex = "number",
 	QuestState = "string",
 	QuestCount = "number",

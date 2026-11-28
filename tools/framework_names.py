@@ -18,7 +18,7 @@ RESERVED = {
     "Enemies",
     "Text", "Choice", "If", "Then", "Else", "SetFlag", "SetVar", "AddVar", "SetSelfFlag",
     "GiveGold", "TakeGold", "GiveItem", "TakeItem", "GiveExp", "Heal", "StartQuest", "CompleteQuest",
-    "OpenShop", "Common", "Ending", "Wait", "Warp",
+    "OpenShop", "Common", "Ending", "Wait", "Warp", "SetRespawn",
     "Flag", "NotFlag", "Var", "SelfFlag", "NotSelfFlag", "Item", "Gold", "Level", "Quest", "Result", "Full", "NotFull",
 }
 FRAMEWORK = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE.parent / "src"

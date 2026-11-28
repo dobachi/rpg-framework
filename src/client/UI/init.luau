@@ -13,6 +13,7 @@ local ORDER = {
 	"Shop",
 	"MessageWindow", -- 会話窓（イベント）
 	"MenuScreen", -- フィールドのメニュー（道具・呪文・装備・強さ）
+	"AreaBanner", -- 地域の名前と、移動のときの暗転
 	"Layout",
 	"DebugPanel",
 	"Ending",

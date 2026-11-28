@@ -239,6 +239,12 @@ local function makeCtx(player, eventId, def): Interpreter.Ctx
 		commonEvent = function(id)
 			return CommonEvents[id]
 		end,
+		warp = function(target)
+			S.Areas.warp(player, target)
+		end,
+		setRespawn = function(target)
+			S.Areas.setRespawn(player, target)
+		end,
 		ending = function()
 			if not player:GetAttribute("Cleared") then
 				S.Story.startEnding(player)

@@ -99,6 +99,12 @@ return function(t)
 			ending = function()
 				table.insert(log, "ending")
 			end,
+			warp = function(target)
+				table.insert(log, "warp:" .. target)
+			end,
+			setRespawn = function(target)
+				table.insert(log, "respawn:" .. target)
+			end,
 			wait = function(s)
 				table.insert(log, "wait:" .. s)
 			end,
@@ -231,7 +237,18 @@ return function(t)
 			{ OpenShop = "Village" },
 			{ Ending = true },
 			{ Wait = 1 },
+			{ Warp = "Town.Gate" },
+			{ SetRespawn = "Town.Inn" },
 		}, ctx)
-		expect.deepEqual(ctx.log, { "item:Herb:2", "start:Q1", "complete:Q1", "shop:Village", "ending", "wait:1" })
+		expect.deepEqual(ctx.log, {
+			"item:Herb:2",
+			"start:Q1",
+			"complete:Q1",
+			"shop:Village",
+			"ending",
+			"wait:1",
+			"warp:Town.Gate",
+			"respawn:Town.Inn",
+		})
 	end)
 end

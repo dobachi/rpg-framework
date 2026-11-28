@@ -63,6 +63,7 @@ function PlayerData.setup(player)
 	player:SetAttribute("DebugSession", false) -- デバッグ用のフェーズに飛んだら true（保存しない）
 	player:SetAttribute("DebugBoost", false) -- デバッグの最強モード（フェーズを切り替えても続く）
 	player:SetAttribute("InEvent", false) -- イベント（会話など）の最中は true
+	player:SetAttribute("Respawn", "") -- 全滅したときに戻る場所（Data/Areas の "Id.地点"。"" ならスポーン地点）
 	S.GameState.reset(player)
 	S.Events.forget(player)
 
@@ -264,6 +265,7 @@ function PlayerData.apply(player, data)
 	S.States.clear(player) -- 状態はセーブしない（読み込むと治っている）
 	player:SetAttribute("Weapon", d.Weapon)
 	player:SetAttribute("Armor", d.Armor)
+	player:SetAttribute("Respawn", d.Respawn)
 	PlayerData.recalc(player)
 	player:SetAttribute("HP", player:GetAttribute("MaxHP"))
 	player:SetAttribute("MP", player:GetAttribute("MaxMP"))

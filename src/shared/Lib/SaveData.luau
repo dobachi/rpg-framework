@@ -12,6 +12,7 @@ export type Clean = {
 	Inventory: { [string]: number }, -- 持ち物（道具・武器・防具の Id → 数）
 	Weapon: string, -- 装備している武器の Id（持ち物の中のもの。無ければ ""）
 	Armor: string, -- 装備している防具の Id
+	Respawn: string, -- 全滅したときに戻る場所（"Id.地点"。"" ならスポーン地点）
 	QuestIndex: number,
 	QuestState: string,
 	QuestCount: number,
@@ -119,6 +120,7 @@ function SaveData.sanitize(data: any, ctx: Context): Clean
 		Inventory = inv,
 		Weapon = weapon,
 		Armor = armor,
+		Respawn = (typeof(data.Respawn) == "string" and #data.Respawn <= 64) and data.Respawn or "",
 		QuestIndex = questIndex,
 		QuestState = state,
 		QuestCount = quest and (num(data.QuestCount, 0, quest.Count) or 0) or 0,

@@ -19,6 +19,8 @@
 --   { OpenShop = "Id" }                         お店の画面を開く
 --   { Common = "Id" }                           コモンイベントを呼ぶ
 --   { Ending = true }                           エンディングを始める
+--   { Warp = "Id" } / { Warp = "Id.地点" }      地域（Data/Areas）へ移動する
+--   { SetRespawn = "Id.地点" }                  全滅したときに戻る場所を決める
 --   { Wait = 1 }                                秒数だけ待つ
 local Conditions = require(script.Parent.Conditions)
 
@@ -42,6 +44,8 @@ export type Ctx = {
 	openShop: (id: string) -> (),
 	commonEvent: (id: string) -> { any }?,
 	ending: () -> (),
+	warp: (target: string) -> (),
+	setRespawn: (target: string) -> (),
 	wait: (seconds: number) -> (),
 	warn: (message: string) -> (),
 	aborted: () -> boolean, -- プレイヤーが抜けたなど、続けられないとき true
@@ -113,6 +117,10 @@ local function runOne(cmd: { [string]: any }, ctx: Ctx, run: Run, depth: number)
 		runList(list, ctx, run, depth + 1)
 	elseif cmd.Ending ~= nil then
 		ctx.ending()
+	elseif cmd.Warp ~= nil then
+		ctx.warp(cmd.Warp)
+	elseif cmd.SetRespawn ~= nil then
+		ctx.setRespawn(cmd.SetRespawn)
 	elseif cmd.Wait ~= nil then
 		ctx.wait(cmd.Wait)
 	else

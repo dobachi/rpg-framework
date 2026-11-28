@@ -8,6 +8,7 @@ local ORDER = {
 	"Screen", -- 画面のおおもと（ScreenGui）
 	"Hud",
 	"QuestTracker",
+	"BattleCamera", -- 戦闘の切り替わりの演出・カメラ・背景のぼかし
 	"BattleScreen",
 	"Notice",
 	"Shop",

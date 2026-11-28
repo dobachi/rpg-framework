@@ -178,6 +178,11 @@ openSubMenu = function(kind)
 	sub.Visible = true
 end
 
+-- コマンドを押せる状態か（切り替わりの演出や、メッセージの表示が終わった）
+function BattleScreen.isReady()
+	return BattleScreen.frame.Visible and not busy
+end
+
 -- 一覧の操作（検証係からも使う）
 function BattleScreen.openSubMenu(kind)
 	openSubMenu(kind)
@@ -327,6 +332,9 @@ local function playFx(fx)
 		return
 	end
 	U.Screen.countFx(fx.kind) -- 検証用に、出した演出の回数を記録しておく
+	if fx.kind == "hitEnemy" or fx.kind == "fire" then
+		U.BattleCamera.punch() -- 攻撃・呪文のときはカメラを少し敵に寄せる
+	end
 	if fx.hp then
 		setEnemyHP(fx.hp / enemyMaxHP)
 	end
@@ -400,6 +408,7 @@ end
 -- 戦闘を閉じて、HUD を属性の値に戻す
 local function closeBattle()
 	BattleScreen.frame.Visible = false
+	U.BattleCamera.stop() -- 元のカメラに戻す
 	U.Hud.setDisplayStats(nil)
 	closeSubMenu()
 end
@@ -425,13 +434,13 @@ function BattleScreen.init()
 		ZIndex = 100,
 		Visible = false,
 	}, gui)
-	-- 暗い背景（安全領域の外まではみ出させて、画面全体を覆う）
+	-- 少し暗くする背景（安全領域の外まではみ出させて、画面全体を覆う）。景色はぼかすので、暗さは弱め
 	Kit.make("Frame", {
 		Name = "Dim",
 		Size = UDim2.new(1, 600, 1, 600),
 		Position = UDim2.fromOffset(-300, -300),
 		BackgroundColor3 = Color3.new(0, 0, 0),
-		BackgroundTransparency = 0.45,
+		BackgroundTransparency = 0.75,
 		BorderSizePixel = 0,
 		ZIndex = 0,
 	}, battle)
@@ -538,9 +547,13 @@ function BattleScreen.init()
 			closeSubMenu()
 			U.Shop.close()
 			setCommandsEnabled(false)
-			battle.Visible = true
-			Kit.setChatVisible(false)
-			GuiService.TouchControlsEnabled = false -- スティックやジャンプボタンがコマンドに重ならないように
+			-- 光ってから幕が閉じ、幕の裏で戦闘の画面とカメラに切り替える
+			U.BattleCamera.transition(function()
+				battle.Visible = true
+				Kit.setChatVisible(false)
+				GuiService.TouchControlsEnabled = false -- スティックやジャンプボタンがコマンドに重ならないように
+				U.BattleCamera.start(info.model)
+			end)
 			pushLines({ info.boss and (info.name .. "が立ちはだかった！") or (info.name .. "が現れた！") })
 			setCommandsEnabled(true)
 		end)
@@ -586,6 +599,11 @@ function BattleScreen.init()
 			end
 		end)
 	end)
+end
+
+-- 戦闘の画面が、届いたものを全部出し終わったか（検証で、次の検証の前に待つ）
+function BattleScreen.idle()
+	return not running and #queue == 0
 end
 
 return BattleScreen

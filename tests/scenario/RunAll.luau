@@ -26,7 +26,8 @@ return function(names)
 	for _, name in ipairs(names) do
 		local suite = script.Parent:FindFirstChild(name) or (GameTests and GameTests:FindFirstChild(name))
 		local H = Harness.new(name)
-		-- 前の検証の影響を受けないように、毎回はじめの状態に戻す
+		-- 前の検証の影響を受けないように、戦闘の画面が出し終わるのを待ち、はじめの状態に戻す
+		H.client("waitIdle", 40)
 		H.reset()
 		if GameSuites.beforeEach then
 			GameSuites.beforeEach(H)

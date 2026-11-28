@@ -144,6 +144,29 @@ function actions.menuRaw(req)
 	return Remotes.MenuAction:InvokeServer(req)
 end
 
+-- 戦闘の画面が、届いたものを全部出し終わるまで待つ（前の検証の残りが次の検証に混ざらないように）
+function actions.waitIdle(timeout)
+	local t = os.clock()
+	while not UI.BattleScreen.idle() and os.clock() - t < (timeout or 30) do
+		task.wait(0.2)
+	end
+	return UI.BattleScreen.idle()
+end
+
+-- 戦闘のコマンドを押せるようになるまで待つ（切り替わりの演出と最初のメッセージの後）
+function actions.waitBattleReady(timeout)
+	local t = os.clock()
+	while not UI.BattleScreen.isReady() and os.clock() - t < (timeout or 10) do
+		task.wait(0.1)
+	end
+	return UI.BattleScreen.isReady()
+end
+
+-- 戦闘のカメラの様子（カメラの種類・敵の方を向いているか・ぼかし）
+function actions.battleView()
+	return UI.BattleCamera.state()
+end
+
 function actions.shopVisible()
 	task.wait(0.3)
 	return gui.Shop.Visible

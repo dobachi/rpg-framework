@@ -78,6 +78,13 @@ function AreaBanner.init()
 		end
 		lastArea = id
 	end)
+	-- 戦闘が始まったら地域の名前はすぐ消す（戦闘の画面に重なるので）
+	player:GetAttributeChangedSignal("InBattle"):Connect(function()
+		if player:GetAttribute("InBattle") then
+			seq += 1
+			win.Visible = false
+		end
+	end)
 	player:GetAttributeChangedSignal("Warping"):Connect(function()
 		if player:GetAttribute("Warping") then
 			fade.Visible = true

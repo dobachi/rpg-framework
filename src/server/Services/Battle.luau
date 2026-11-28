@@ -130,6 +130,24 @@ function Battle.start(player, enemy)
 	battles[player] =
 		{ enemy = enemy, type = enemyType, def = def, hp = def.MaxHP, busy = false, turn = 0, charged = false }
 	S.PlayerData.setFrozen(player, true)
+	-- 主人公は敵の方を、ふつうの敵は主人公の方を向く（ボスは撃破の演出で元の位置と向きを使うので向きを変えない）
+	local char = player.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if root then
+		local p, e = root.Position, enemy:GetPivot().Position
+		if (Vector3.new(e.X, 0, e.Z) - Vector3.new(p.X, 0, p.Z)).Magnitude > 0.5 then
+			char:PivotTo(CFrame.lookAt(p, Vector3.new(e.X, p.Y, e.Z)))
+			if not def.Boss then
+				-- 歩いている途中の敵は、歩きが止まる（0.1 秒ごとに調べている）のを待ってから向きを変える
+				task.delay(0.25, function()
+					if battles[player] and battles[player].enemy == enemy then
+						local now = enemy:GetPivot().Position
+						enemy:PivotTo(CFrame.lookAt(now, Vector3.new(p.X, now.Y, p.Z)))
+					end
+				end)
+			end
+		end
+	end
 	BattleStart:FireClient(player, {
 		name = def.DisplayName,
 		hp = def.MaxHP,

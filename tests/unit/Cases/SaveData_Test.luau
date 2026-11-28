@@ -1,16 +1,20 @@
 -- Lib/SaveData（セーブデータの補正）の単体テスト
 return function(t)
-	local SaveData = require(game:GetService("ReplicatedStorage").RPG.Lib.SaveData)
+	local Lib = game:GetService("ReplicatedStorage").RPG.Lib
+	local SaveData = require(Lib.SaveData)
+	local Database = require(Lib.Database)
 	local expect = t.expect
 
-	-- テスト用の小さな世界：経験値は 10×レベル、薬草は5個まで、武器1つ・盾1つ、クエスト2つ
+	-- テスト用の小さな世界：経験値は 10×レベル、道具 Herb は5個まで、武器1つ・防具1つ、クエスト2つ
+	local db = Database.build({ Items = { Herb = { Max = 5 } }, Weapons = { Sword = {} }, Armors = { Shield = {} } })
 	local ctx = {
 		expToNext = function(level)
 			return 10 * level
 		end,
-		maxHerbs = 5,
-		items = { Sword = { Kind = "weapon" }, Shield = { Kind = "shield" }, Herb = { Kind = "herb" } },
+		find = db.find,
+		maxOf = db.maxOf,
 		quests = { { Count = 3 }, { Count = 1 } },
+		legacyHerbs = "Herb",
 	}
 
 	-- 正しいデータは、そのまま返る
@@ -19,9 +23,9 @@ return function(t)
 			Level = 4,
 			Exp = 7,
 			Gold = 123,
-			Herbs = 3,
+			Inventory = { Herb = 3, Sword = 1, Shield = 1 },
 			Weapon = "Sword",
-			Shield = "Shield",
+			Armor = "Shield",
 			QuestIndex = 2,
 			QuestState = "active",
 			QuestCount = 1,
@@ -40,9 +44,9 @@ return function(t)
 			Level = 1,
 			Exp = 0,
 			Gold = 0,
-			Herbs = 0,
+			Inventory = {},
 			Weapon = "",
-			Shield = "",
+			Armor = "",
 			QuestIndex = 1,
 			QuestState = "none",
 			QuestCount = 0,
@@ -56,10 +60,10 @@ return function(t)
 
 	-- 範囲外の数は、範囲内に収める（レベルは1以上、経験値は次のレベル未満、薬草は上限まで、お金は0以上）
 	t.test("clamps numbers into range", function()
-		local d = SaveData.sanitize({ Level = -5, Exp = 99999, Herbs = 50, Gold = -10, Kills = -3 }, ctx)
+		local d = SaveData.sanitize({ Level = -5, Exp = 99999, Inventory = { Herb = 50 }, Gold = -10, Kills = -3 }, ctx)
 		expect.equal(d.Level, 1)
 		expect.equal(d.Exp, 9)
-		expect.equal(d.Herbs, 5)
+		expect.equal(d.Inventory.Herb, 5)
 		expect.equal(d.Gold, 0)
 		expect.equal(d.Kills, 0)
 	end)
@@ -69,11 +73,21 @@ return function(t)
 		expect.equal(SaveData.sanitize({ Gold = 12.9 }, ctx).Gold, 12)
 	end)
 
-	-- 存在しないアイテムや、種類の違うアイテムは装備しない
-	t.test("drops unknown or wrong-kind equipment", function()
-		local d = SaveData.sanitize({ Weapon = "Bogus", Shield = "Herb" }, ctx)
+	-- 存在しないもの・種類の違うもの・持っていないものは装備しない
+	t.test("drops unknown, wrong-kind or unowned equipment", function()
+		local d = SaveData.sanitize({ Inventory = { Herb = 1 }, Weapon = "Bogus", Armor = "Herb" }, ctx)
 		expect.equal(d.Weapon, "")
-		expect.equal(d.Shield, "")
+		expect.equal(d.Armor, "")
+		d = SaveData.sanitize({ Inventory = {}, Weapon = "Sword" }, ctx)
+		expect.equal(d.Weapon, "")
+	end)
+
+	-- 古いセーブ（Herbs・Weapon・Shield）は、持ち物と装備に直す
+	t.test("migrates old saves", function()
+		local d = SaveData.sanitize({ Herbs = 3, Weapon = "Sword", Shield = "Shield" }, ctx)
+		expect.deepEqual(d.Inventory, { Herb = 3, Sword = 1, Shield = 1 })
+		expect.equal(d.Weapon, "Sword")
+		expect.equal(d.Armor, "Shield")
 	end)
 
 	-- クエストの番号が大きすぎたら「全部終わった」扱いにし、状態は none

@@ -174,7 +174,7 @@ end
 ---------------------------------------------------------------- ターン
 local function onCommand(player, cmd)
 	local bt = battles[player]
-	if not bt or bt.busy or typeof(cmd) ~= "string" then
+	if not bt or bt.busy or typeof(cmd) ~= "string" or #cmd > 80 then
 		return
 	end
 	bt.busy = true
@@ -192,36 +192,25 @@ local function onCommand(player, cmd)
 			text = ("%sの攻撃！ %sに %d のダメージ！"):format(name, def.DisplayName, dmg),
 			fx = { kind = "hitEnemy", amount = dmg, hp = math.max(bt.hp, 0) },
 		})
-	elseif cmd == "fire" then
-		local mp = player:GetAttribute("MP")
-		if mp < Config.FireCost then
-			-- MP不足はターンを消費しない
-			sendUpdate(player, bt, { "MPが足りない！" })
+	elseif S.Abilities.parse(cmd) then
+		-- 呪文・道具（"skill:Id" / "item:Id"）。使えないときはターンを使わない
+		local kind, id = S.Abilities.parse(cmd)
+		local out = S.Abilities.use(
+			player,
+			kind :: string,
+			id :: string,
+			"battle",
+			{ name = def.DisplayName, hp = bt.hp, maxHP = def.MaxHP, def = def.Def }
+		)
+		if not out.ok then
+			sendUpdate(player, bt, { out.message })
 			bt.busy = false
 			return
 		end
-		player:SetAttribute("MP", mp - Config.FireCost)
-		local dmg = BattleCalc.fire(player:GetAttribute("Level"), rng) -- 呪文は防御を無視する
-		bt.hp -= dmg
-		table.insert(log, {
-			text = ("%sはファイアを唱えた！ %sに %d のダメージ！"):format(name, def.DisplayName, dmg),
-			fx = { kind = "fire", amount = dmg, hp = math.max(bt.hp, 0) },
-		})
-	elseif cmd == "herb" then
-		local herbs = player:GetAttribute("Herbs")
-		if herbs <= 0 then
-			sendUpdate(player, bt, { "薬草を持っていない！" })
-			bt.busy = false
-			return
+		if out.enemyHP then
+			bt.hp = out.enemyHP
 		end
-		player:SetAttribute("Herbs", herbs - 1)
-		local before = player:GetAttribute("HP")
-		local after = math.min(player:GetAttribute("MaxHP"), before + Config.HerbHeal)
-		player:SetAttribute("HP", after)
-		table.insert(log, {
-			text = ("%sは薬草を使った！ HPが %d 回復した！"):format(name, after - before),
-			fx = { kind = "heal", amount = after - before },
-		})
+		table.insert(log, { text = out.text, fx = out.fx })
 	elseif cmd == "defend" then
 		defending = true
 		table.insert(log, ("%sは身を守っている。"):format(name))

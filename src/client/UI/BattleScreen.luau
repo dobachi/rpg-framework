@@ -8,6 +8,10 @@ local GuiService = game:GetService("GuiService")
 local U = require(script.Parent)
 local RPG = ReplicatedStorage:WaitForChild("RPG")
 local Config = require(RPG:WaitForChild("Config"))
+local Lib = RPG:WaitForChild("Lib")
+local DB = require(Lib:WaitForChild("GameDB"))
+local Stats = require(Lib:WaitForChild("Stats"))
+local Database = require(Lib:WaitForChild("Database"))
 local Remotes = RPG:WaitForChild("Remotes")
 local BattleStart = Remotes:WaitForChild("BattleStart")
 local BattleCommand = Remotes:WaitForChild("BattleCommand")
@@ -24,20 +28,41 @@ BattleScreen.message = nil :: any
 BattleScreen.messageText = nil :: any
 BattleScreen.commands = nil :: any
 BattleScreen.commandList = nil :: any
+BattleScreen.subMenu = nil :: any -- 呪文・道具の一覧（コマンド欄と同じ場所に出す）
 
 local enemyName, setEnemyHP, enemyStroke, msgText, blackout, flashPanel
-local fireBtn, herbBtn, runBtn
+local runBtn, subList, subTitle
 local busy = true
 local enemyMaxHP = 1
 local currentBattleIsBoss = false
 local currentEnemyModel = nil -- 戦っている相手のモデル（ボスの演出で映す）
 
 ---------------------------------------------------------------- コマンド
+local openSubMenu -- 呪文・道具の一覧を出す（下で中身を入れる）
+
+local function closeSubMenu()
+	if BattleScreen.subMenu then
+		BattleScreen.subMenu.Visible = false
+		BattleScreen.commands.Visible = true
+	end
+end
+
 local function setCommandsEnabled(on)
 	busy = not on
 	for _, b in ipairs(BattleScreen.buttons) do
 		b.TextTransparency = on and 0 or 0.6
 	end
+	if not on then
+		closeSubMenu()
+	end
+end
+
+local function send(cmd)
+	if busy then
+		return
+	end
+	setCommandsEnabled(false)
+	BattleCommand:FireServer(cmd)
 end
 
 local function addCommand(order, label, cmd)
@@ -69,18 +94,109 @@ local function addCommand(order, label, cmd)
 		if busy then
 			return
 		end
-		setCommandsEnabled(false)
 		b.Text = "  " .. lbl()
-		BattleCommand:FireServer(cmd)
+		if cmd == "skill" or cmd == "item" then
+			openSubMenu(cmd) -- 一覧を出す（ターンはまだ使わない）
+		else
+			send(cmd)
+		end
 	end)
 	table.insert(BattleScreen.buttons, b)
 	return b
 end
 
-local function refreshHerbButton()
-	local label = ("薬草 ×%d"):format(U.Hud.value("Herbs"))
-	herbBtn:SetAttribute("Label", label)
-	herbBtn.Text = "  " .. label
+-- 呪文・道具の一覧を出す（コマンド欄の代わりに）。使えないものは薄く出して押せない
+openSubMenu = function(kind)
+	if busy then
+		return
+	end
+	local Kit = U.Kit
+	for _, c in ipairs(subList:GetChildren()) do
+		if c:IsA("TextButton") then
+			c:Destroy()
+		end
+	end
+	local entries = {}
+	if kind == "skill" then
+		subTitle.Text = "呪文"
+		local mp = U.Hud.value("MP")
+		for _, id in ipairs(Stats.skillsAt(DB.actor, U.Hud.value("Level"))) do
+			local def = DB.skills[id]
+			if def then
+				local ok = Database.usableIn(def, "battle") and mp >= (def.MpCost or 0)
+				table.insert(entries, { id = id, label = ("%s　MP%d"):format(def.Name, def.MpCost or 0), ok = ok })
+			end
+		end
+	else
+		subTitle.Text = "道具"
+		local inv = U.Hud.inventory()
+		for id, def in pairs(DB.items) do
+			local n = inv[id] or 0
+			if n > 0 then
+				table.insert(
+					entries,
+					{ id = id, label = ("%s ×%d"):format(def.Name, n), ok = Database.usableIn(def, "battle") }
+				)
+			end
+		end
+		table.sort(entries, function(a, b)
+			return a.id < b.id
+		end)
+	end
+	if #entries == 0 then
+		table.insert(
+			entries,
+			{ label = kind == "skill" and "（覚えていない）" or "（何も持っていない）", ok = false }
+		)
+	end
+	for i, e in ipairs(entries) do
+		local b = Kit.make("TextButton", {
+			Name = e.id or "Empty",
+			LayoutOrder = i,
+			Size = UDim2.new(1, -8, 0, 44),
+			BackgroundTransparency = 1,
+			Font = Kit.FONT,
+			TextSize = 22,
+			TextColor3 = e.ok and Kit.WHITE or Color3.fromRGB(130, 130, 130),
+			Text = "  " .. e.label,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			AutoButtonColor = e.ok,
+			Active = e.ok,
+		}, subList)
+		if e.ok then
+			b.Activated:Connect(function()
+				send(kind .. ":" .. e.id)
+			end)
+		end
+	end
+	local cmd = BattleScreen.commands
+	local sub = BattleScreen.subMenu
+	sub.Size = cmd.Size
+	sub.Position = cmd.Position
+	sub.AnchorPoint = cmd.AnchorPoint
+	cmd.Visible = false
+	sub.Visible = true
+end
+
+-- 一覧の操作（検証係からも使う）
+function BattleScreen.openSubMenu(kind)
+	openSubMenu(kind)
+end
+function BattleScreen.closeSubMenu()
+	closeSubMenu()
+end
+-- いま出ている一覧の中身: { visible, title, entries = { { id, text, active } } }
+function BattleScreen.subMenuState()
+	local out = { visible = BattleScreen.subMenu.Visible, title = subTitle.Text, entries = {} }
+	for _, b in ipairs(subList:GetChildren()) do
+		if b:IsA("TextButton") then
+			table.insert(out.entries, { id = b.Name, text = b.Text, active = b.Active, order = b.LayoutOrder })
+		end
+	end
+	table.sort(out.entries, function(a, b)
+		return a.order < b.order
+	end)
+	return out
 end
 
 ---------------------------------------------------------------- 演出
@@ -231,7 +347,6 @@ local function pushLines(newLines)
 		-- この行の時点の数値で HUD を描きなおす
 		if isTable and l.st then
 			U.Hud.setDisplayStats(l.st)
-			refreshHerbButton()
 		end
 		if isTable then
 			playFx(l.fx)
@@ -286,7 +401,7 @@ end
 local function closeBattle()
 	BattleScreen.frame.Visible = false
 	U.Hud.setDisplayStats(nil)
-	refreshHerbButton()
+	closeSubMenu()
 end
 
 ---------------------------------------------------------------- 画面づくり
@@ -361,12 +476,39 @@ function BattleScreen.init()
 	BattleScreen.commandList =
 		Kit.make("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, cmdWin)
 	addCommand(1, "戦う", "attack")
-	fireBtn = addCommand(2, "ファイア", "fire")
-	herbBtn = addCommand(3, "薬草", "herb")
+	addCommand(2, "呪文", "skill")
+	addCommand(3, "道具", "item")
 	addCommand(4, "防御", "defend")
 	runBtn = addCommand(5, "逃げる", "run")
-	player:GetAttributeChangedSignal("Herbs"):Connect(refreshHerbButton)
-	refreshHerbButton()
+
+	-- 呪文・道具の一覧（開くとコマンド欄と同じ場所・大きさで出る）。上に見出しと「戻る」
+	local sub = Kit.window({ Name = "SubMenu", Visible = false }, battle)
+	BattleScreen.subMenu = sub
+	subTitle = Kit.text({ Size = UDim2.new(1, -90, 0, 30), TextSize = 22, TextColor3 = Kit.GOLD, Text = "" }, sub)
+	local back = Kit.make("TextButton", {
+		Name = "Back",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, 0, 0, -4),
+		Size = UDim2.fromOffset(84, 40),
+		BackgroundColor3 = Color3.fromRGB(35, 35, 70),
+		Font = Kit.FONT,
+		TextSize = 20,
+		TextColor3 = Kit.WHITE,
+		Text = "戻る",
+	}, sub)
+	Kit.make("UICorner", { CornerRadius = UDim.new(0, 6) }, back)
+	back.Activated:Connect(closeSubMenu)
+	subList = Kit.make("ScrollingFrame", {
+		Name = "List",
+		Position = UDim2.fromOffset(0, 40),
+		Size = UDim2.new(1, 0, 1, -40),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ScrollBarThickness = 6,
+		CanvasSize = UDim2.new(),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+	}, sub)
+	Kit.make("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder }, subList)
 
 	-- 画面全体を一瞬染める板（戦闘画面のいちばん上）
 	flashPanel = Kit.make("Frame", {
@@ -393,8 +535,7 @@ function BattleScreen.init()
 			currentEnemyModel = info.model
 			runBtn.TextColor3 = info.noRun and Color3.fromRGB(150, 150, 150) or Kit.WHITE
 			setEnemyHP(info.hp / info.maxHP)
-			fireBtn.Text = "  ファイア"
-			refreshHerbButton()
+			closeSubMenu()
 			U.Shop.close()
 			setCommandsEnabled(false)
 			battle.Visible = true

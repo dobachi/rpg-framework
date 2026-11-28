@@ -74,6 +74,10 @@ return function(t)
 			giveItem = function(id, n)
 				table.insert(log, ("item:%s:%d"):format(id, n))
 			end,
+			takeItem = function(id, n)
+				table.insert(log, ("take:%s:%d"):format(id, n))
+				return id == "Have"
+			end,
 			giveExp = function(n)
 				table.insert(log, "exp:" .. n)
 			end,
@@ -169,6 +173,20 @@ return function(t)
 		last, left = run(5)
 		expect.equal(last, "text:nil:poor")
 		expect.equal(left, 5)
+	end)
+
+	-- アイテムをもらう: 持っていれば Result = 1、無ければ 0
+	t.test("take item reports whether it succeeded", function()
+		local function run(id)
+			local ctx = makeCtx()
+			Interpreter.run({
+				{ TakeItem = id, Count = 2 },
+				{ If = { { Result = 1 } }, Then = { { Text = "ok" } }, Else = { { Text = "none" } } },
+			}, ctx)
+			return ctx.log[#ctx.log]
+		end
+		expect.equal(run("Have"), "text:nil:ok")
+		expect.equal(run("Nope"), "text:nil:none")
 	end)
 
 	-- コモンイベントの中身も実行される

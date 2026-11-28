@@ -1,15 +1,17 @@
 --!strict
 -- セーブデータの補正（純粋な関数。単体テストあり）
 -- 読み込んだデータの型や範囲がおかしくても、遊べる値に直して返す
+local Inventory = require(script.Parent.Inventory)
+
 local SaveData = {}
 
 export type Clean = {
 	Level: number,
 	Exp: number,
 	Gold: number,
-	Herbs: number,
-	Weapon: string,
-	Shield: string,
+	Inventory: { [string]: number }, -- 持ち物（道具・武器・防具の Id → 数）
+	Weapon: string, -- 装備している武器の Id（持ち物の中のもの。無ければ ""）
+	Armor: string, -- 装備している防具の Id
 	QuestIndex: number,
 	QuestState: string,
 	QuestCount: number,
@@ -22,9 +24,10 @@ export type Clean = {
 
 export type Context = {
 	expToNext: (level: number) -> number,
-	maxHerbs: number,
-	items: { [string]: { Kind: string } }, -- Id → アイテム
+	find: (id: string) -> (string?, any), -- 持ち物の Id → 種類（"item" / "weapon" / "armor"）
+	maxOf: (id: string) -> number, -- 持てる数
 	quests: { { Count: number } }, -- 上から順のクエスト
+	legacyHerbs: string?, -- 古いセーブの Herbs（数）を、この道具の数として読む
 }
 
 local QUEST_STATES = { none = true, active = true, ready = true }
@@ -80,8 +83,29 @@ function SaveData.sanitize(data: any, ctx: Context): Clean
 		data = {}
 	end
 	local level = num(data.Level, 1, 999) or 1
-	local weapon = ctx.items[data.Weapon]
-	local shield = ctx.items[data.Shield]
+	-- 持ち物。古いセーブ（Herbs・Weapon・Shield だけ）は新しい形に直す
+	local inv = Inventory.sanitize(data.Inventory, ctx.maxOf)
+	if data.Inventory == nil and ctx.legacyHerbs and typeof(data.Herbs) == "number" then
+		local n = math.clamp(math.floor(data.Herbs), 0, ctx.maxOf(ctx.legacyHerbs))
+		if n > 0 then
+			inv[ctx.legacyHerbs] = n
+		end
+	end
+	-- 装備は、その種類のもので持ち物にあるときだけ。古いセーブでは持ち物に入れる
+	local function equip(id: any, kind: string): string
+		if typeof(id) ~= "string" or ctx.find(id) ~= kind then
+			return ""
+		end
+		if (inv[id] or 0) == 0 then
+			if data.Inventory ~= nil then
+				return ""
+			end
+			inv[id] = 1
+		end
+		return id
+	end
+	local weapon = equip(data.Weapon, "weapon")
+	local armor = equip(data.Armor ~= nil and data.Armor or data.Shield, "armor")
 	local questIndex = num(data.QuestIndex, 1, #ctx.quests + 1) or 1
 	local quest = ctx.quests[questIndex]
 	local state = QUEST_STATES[data.QuestState] and data.QuestState or "none"
@@ -92,9 +116,9 @@ function SaveData.sanitize(data: any, ctx: Context): Clean
 		Level = level,
 		Exp = num(data.Exp, 0, ctx.expToNext(level) - 1) or 0,
 		Gold = num(data.Gold, 0, 1e9) or 0,
-		Herbs = num(data.Herbs, 0, ctx.maxHerbs) or 0,
-		Weapon = (weapon and weapon.Kind == "weapon") and data.Weapon or "",
-		Shield = (shield and shield.Kind == "shield") and data.Shield or "",
+		Inventory = inv,
+		Weapon = weapon,
+		Armor = armor,
 		QuestIndex = questIndex,
 		QuestState = state,
 		QuestCount = quest and (num(data.QuestCount, 0, quest.Count) or 0) or 0,

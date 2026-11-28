@@ -34,12 +34,6 @@ return function(t)
 		expect.equal(BattleCalc.physical(20, 4, fixed(1.0)), 18)
 	end)
 
-	-- ファイアは防御に関係なく 6 + レベル×3
-	t.test("fire damage depends on level only", function()
-		expect.equal(BattleCalc.fire(1, fixed(1.0)), 9)
-		expect.equal(BattleCalc.fire(5, fixed(1.0)), 21)
-	end)
-
 	-- 身を守ると半分（切り捨て）、ただし最低 1
 	t.test("defending halves damage with a minimum of 1", function()
 		expect.equal(BattleCalc.defended(9), 4)

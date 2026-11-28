@@ -15,11 +15,6 @@ function BattleCalc.physical(atk: number, def: number, rng: Rng): number
 	return BattleCalc.roll(atk - def / 2, rng)
 end
 
--- 呪文（ファイア）: 防御を無視して、レベルで強くなる
-function BattleCalc.fire(level: number, rng: Rng): number
-	return BattleCalc.roll(6 + level * 3, rng)
-end
-
 -- 身を守っているときは半分（最低 1）
 function BattleCalc.defended(damage: number): number
 	return math.max(1, math.floor(damage / 2))

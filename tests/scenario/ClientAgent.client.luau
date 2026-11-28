@@ -101,6 +101,20 @@ function actions.fire(cmd)
 	return true
 end
 
+-- 戦闘の呪文・道具の一覧を開く／閉じる／中身を見る
+function actions.subMenu(kind)
+	task.wait(0.2)
+	if kind then
+		UI.BattleScreen.openSubMenu(kind)
+	else
+		UI.BattleScreen.closeSubMenu()
+	end
+	task.wait(0.2)
+	local st = UI.BattleScreen.subMenuState()
+	st.commandsVisible = gui.Battle.Commands.Visible
+	return st
+end
+
 function actions.shopVisible()
 	task.wait(0.3)
 	return gui.Shop.Visible
@@ -220,8 +234,10 @@ function actions.layout(scene, phone)
 	end
 	local battle = gui:FindFirstChild("Battle")
 	if battle and battle.Visible then
-		for _, n in ipairs({ "EnemyWin", "Message", "Commands" }) do
-			table.insert(wins, battle[n])
+		for _, n in ipairs({ "EnemyWin", "Message", "Commands", "SubMenu" }) do
+			if battle[n].Visible then
+				table.insert(wins, battle[n])
+			end
 		end
 	end
 	local function rect(o)
@@ -258,6 +274,15 @@ function actions.layout(scene, phone)
 			end
 		end
 		check("M2 command button height >= 40", minH >= 40, tostring(minH))
+	end
+	if battle and battle.Visible and battle.SubMenu.Visible then
+		local minH = math.huge
+		for _, b in ipairs(battle.SubMenu.List:GetChildren()) do
+			if b:IsA("TextButton") then
+				minH = math.min(minH, b.AbsoluteSize.Y)
+			end
+		end
+		check("M2 menu entry height >= 40", minH >= 40, tostring(minH))
 	end
 	local talk = gui:FindFirstChild("Talk")
 	if talk and talk.Visible then

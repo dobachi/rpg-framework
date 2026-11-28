@@ -37,6 +37,27 @@ function actions.setReplyTimeout(_, seconds)
 	Config.Event.ReplyTimeout = seconds
 	return old
 end
+-- 持ち物の数・持ち物を直接決める・装備する・セーブデータをそのまま書く（補正や古い形の読み込みを調べる）
+-- 経験値を足して、出た文章の行を返す
+function actions.addExp(player, amount)
+	local lines = {}
+	S.PlayerData.addExp(player, amount, lines)
+	return lines
+end
+function actions.count(player, id)
+	return S.PlayerData.itemCount(player, id)
+end
+function actions.setItem(player, arg)
+	local inv = S.PlayerData.inventory(player)
+	inv[arg.id] = (arg.n or 0) > 0 and arg.n or nil
+	S.PlayerData.syncInventory(player)
+end
+function actions.equip(player, arg)
+	return S.PlayerData.equip(player, arg.slot, arg.id)
+end
+function actions.saveRaw(player, data)
+	return S.SaveService.Save(player.UserId, data)
+end
 function actions.flag(player, name)
 	return S.GameState.flag(player, name)
 end

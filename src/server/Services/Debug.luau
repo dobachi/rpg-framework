@@ -7,7 +7,6 @@ local S = require(script.Parent)
 local RPG = ReplicatedStorage:WaitForChild("RPG")
 local Config = require(RPG:WaitForChild("Config"))
 local DebugData = require(RPG:WaitForChild("Data"):WaitForChild("Debug"))
-local Stats = require(RPG:WaitForChild("Lib"):WaitForChild("Stats"))
 local Remotes = RPG:WaitForChild("Remotes")
 local Notice = Remotes:WaitForChild("Notice")
 local DebugJump = Remotes:WaitForChild("DebugJump")
@@ -21,11 +20,14 @@ for _, ph in ipairs(DebugData.Phases) do
 	phasesById[ph.Id] = ph
 end
 
+-- 最強モードの能力値（PlayerData.recalc がレベルの値の代わりに使う）
+function Debug.boostStats()
+	return DebugData.Boost
+end
+
 -- 最強の値にする（HP・MP は全回復）
 local function applyBoost(player)
-	for k, v in pairs(DebugData.Boost) do
-		player:SetAttribute(k, v)
-	end
+	S.PlayerData.recalc(player)
 	player:SetAttribute("HP", player:GetAttribute("MaxHP"))
 	player:SetAttribute("MP", player:GetAttribute("MaxMP"))
 end
@@ -42,13 +44,20 @@ function Debug.applyPhase(player, phaseId)
 	S.Events.abort(player) -- 会話の途中でも切り替えられるように
 	player:SetAttribute("InEnding", false)
 	player:SetAttribute("Downed", false)
+	-- 持ち物：フェーズの Items に、装備する武器・防具も入れる
+	local inventory = table.clone(ph.Items or {})
+	for _, id in ipairs({ ph.Weapon, ph.Armor }) do
+		if id then
+			inventory[id] = 1
+		end
+	end
 	S.PlayerData.apply(player, {
 		Level = ph.Level,
 		Exp = 0,
 		Gold = ph.Gold,
-		Herbs = ph.Herbs,
+		Inventory = inventory,
 		Weapon = ph.Weapon,
-		Shield = ph.Shield,
+		Armor = ph.Armor,
 		QuestIndex = ph.Quest and S.Quests.indexOf(ph.Quest) or math.huge, -- nil なら全クエスト完了
 		QuestState = ph.QuestState or "none",
 		QuestCount = ph.QuestCount or 0,
@@ -91,11 +100,7 @@ function Debug.applyAction(player, actionId)
 		-- 押すたびに、最強モードのオンとオフを切り替える
 		if player:GetAttribute("DebugBoost") then
 			player:SetAttribute("DebugBoost", false)
-			for stat, value in pairs(Stats.forLevel(player:GetAttribute("Level"))) do
-				player:SetAttribute(stat, value)
-			end
-			player:SetAttribute("HP", math.min(player:GetAttribute("HP"), player:GetAttribute("MaxHP")))
-			player:SetAttribute("MP", math.min(player:GetAttribute("MP"), player:GetAttribute("MaxMP")))
+			S.PlayerData.recalc(player)
 			msg = "最強モードをやめた。\nレベル本来の強さに戻った。"
 		else
 			player:SetAttribute("DebugBoost", true)
@@ -117,9 +122,15 @@ function Debug.applyAction(player, actionId)
 		S.PlayerData.addExp(player, player:GetAttribute("NextExp") - player:GetAttribute("Exp"), lines)
 		msg = table.concat(lines, "\n")
 	elseif actionId == "rich" then
-		S.PlayerData.setGold(player, player:GetAttribute("Gold") + 1000)
-		player:SetAttribute("Herbs", Config.MaxHerbs)
-		msg = ("お金を1000G、薬草を %d 個もらった！"):format(Config.MaxHerbs)
+		local rich = DebugData.Rich or { Gold = 1000, Items = {} }
+		S.PlayerData.setGold(player, player:GetAttribute("Gold") + (rich.Gold or 0))
+		local got = { ("%dG"):format(rich.Gold or 0) }
+		for id, n in pairs(rich.Items or {}) do
+			S.PlayerData.addItem(player, id, n)
+			local _, def = S.PlayerData.db.find(id)
+			table.insert(got, ("%s %d 個"):format(def and def.Name or id, S.PlayerData.itemCount(player, id)))
+		end
+		msg = ("%s をもらった！"):format(table.concat(got, "・"))
 	else
 		return false
 	end

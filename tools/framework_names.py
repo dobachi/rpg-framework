@@ -12,8 +12,15 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-# 基本部品とゲームのあいだで決めてある名前（ゲームの名前ではない）。workspace の敵のフォルダ名など
-RESERVED = {"Enemies"}
+# 基本部品とゲームのあいだで決めてある名前（ゲームの名前ではない）。
+# workspace の敵のフォルダ名と、イベントのコマンド・条件の名前（ゲームの Id と同じ綴りでも、基本部品の言葉）
+RESERVED = {
+    "Enemies",
+    "Text", "Choice", "If", "Then", "Else", "SetFlag", "SetVar", "AddVar", "SetSelfFlag",
+    "GiveGold", "TakeGold", "GiveItem", "TakeItem", "GiveExp", "Heal", "StartQuest", "CompleteQuest",
+    "OpenShop", "Common", "Ending", "Wait", "Warp",
+    "Flag", "NotFlag", "Var", "SelfFlag", "NotSelfFlag", "Item", "Gold", "Level", "Quest", "Result", "Full", "NotFull",
+}
 FRAMEWORK = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE.parent / "src"
 GAME = Path(sys.argv[2]) if len(sys.argv) > 2 else None
 EXCEPTIONS = Path(sys.argv[3]) if len(sys.argv) > 3 else None
@@ -28,11 +35,13 @@ def game_names():
         text = path.read_text(encoding="utf-8")
         if path.stem in ("Events", "CommonEvents"):
             names.update(re.findall(r'^\w+\.(\w+)\s*=\s*\{', text, re.M))  # Events.Elder = {
-        if path.stem in ("Enemies", "Shops"):
-            names.update(re.findall(r'^\t(\w+)\s*=\s*\{', text, re.M))  # 敵の種類・お店の Id
-        for key in ("Id", "Name", "DisplayName", "Title", "Giver", "Speaker", "Target"):
-            for v in re.findall(key + r'\s*=\s*"([^"]+)"', text):
-                names.update(v.split(".") if key == "Target" else [v])
+        if path.stem in ("Enemies", "Shops", "Skills", "Items", "Weapons", "Armors", "States"):
+            names.update(re.findall(r'^\t(\w+)\s*=\s*\{', text, re.M))  # 敵・お店・技・道具・装備・状態の Id
+        for key in ("Id", "Name", "DisplayName", "Title", "Giver", "Speaker"):
+            names.update(re.findall(key + r'\s*=\s*"([^"]+)"', text))
+        if path.stem == "Events":  # 話しかける相手の道筋（Village.Elder など）
+            for v in re.findall(r'Target\s*=\s*"([^"]+)"', text):
+                names.update(v.split("."))
     map_file = GAME / "Map.luau"
     if map_file.exists():
         text = map_file.read_text(encoding="utf-8")

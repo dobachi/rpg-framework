@@ -11,7 +11,8 @@
 --   { AddVar = "名前", Value = 1 }              変数に足す（引くときは負の数）
 --   { SetSelfFlag = "A", Value = true }         このイベントのセルフフラグ
 --   { GiveGold = 10 } / { TakeGold = 10 }       お金を渡す／もらう（足りなければもらわずに Result = 0）
---   { GiveItem = "Herb", Count = 1 }            アイテムを渡す
+--   { GiveItem = "Id", Count = 1 }              道具・武器・防具を渡す
+--   { TakeItem = "Id", Count = 1 }              もらう（足りなければもらわずに Result = 0）
 --   { GiveExp = 30 }                            経験値を渡す
 --   { Heal = true }                             HP・MP を全回復
 --   { StartQuest = "Id" } / { CompleteQuest = "Id" }  クエストの受注／報告（報酬を渡す）
@@ -33,6 +34,7 @@ export type Ctx = {
 	giveGold: (amount: number) -> (),
 	takeGold: (amount: number) -> boolean,
 	giveItem: (id: string, count: number) -> (),
+	takeItem: (id: string, count: number) -> boolean,
 	giveExp: (amount: number) -> (),
 	heal: () -> (),
 	startQuest: (id: string) -> (),
@@ -83,6 +85,8 @@ local function runOne(cmd: { [string]: any }, ctx: Ctx, run: Run, depth: number)
 		run.result = ctx.takeGold(cmd.TakeGold) and 1 or 0
 	elseif cmd.GiveItem ~= nil then
 		ctx.giveItem(cmd.GiveItem, cmd.Count or 1)
+	elseif cmd.TakeItem ~= nil then
+		run.result = ctx.takeItem(cmd.TakeItem, cmd.Count or 1) and 1 or 0
 	elseif cmd.GiveExp ~= nil then
 		ctx.giveExp(cmd.GiveExp)
 	elseif cmd.Heal ~= nil then

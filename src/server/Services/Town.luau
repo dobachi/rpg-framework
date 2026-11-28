@@ -4,6 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local S = require(script.Parent)
 local RPG = ReplicatedStorage:WaitForChild("RPG")
 local Config = require(RPG:WaitForChild("Config"))
+local DB = require(RPG:WaitForChild("Lib"):WaitForChild("GameDB"))
 local Shops = require(RPG:WaitForChild("Data"):WaitForChild("Shops"))
 local Remotes = RPG:WaitForChild("Remotes")
 local ShopOpen = Remotes:WaitForChild("ShopOpen")
@@ -46,13 +47,12 @@ function Town.openShop(player, shopId)
 	end
 	local list, allowed = {}, {}
 	for _, id in ipairs(shop.Items) do
-		allowed[id] = true
-		local item = S.PlayerData.itemsById[id]
-		if item then
-			table.insert(
-				list,
-				{ Id = item.Id, Name = item.Name, Price = item.Price, Kind = item.Kind, Desc = item.Desc }
-			)
+		local kind, def = DB.find(id)
+		if kind then
+			allowed[id] = true
+			table.insert(list, { Id = id, Name = def.Name, Price = def.Price or 0, Kind = kind, Desc = def.Desc or "" })
+		else
+			warn(("[Town] お店 %s の品 %s がデータベースに無い"):format(shopId, tostring(id)))
 		end
 	end
 	openShops[player] = { keeper = keeper, items = allowed }
@@ -60,13 +60,14 @@ function Town.openShop(player, shopId)
 end
 
 -- 買う。クライアントから来た Id は信用せず、ここで全部確かめる
+-- 道具は持ち物に入る（上限まで）。武器・防具は持ち物に入り、そのまま装備する（前の装備は持ち物に残る）
 local function onBuy(player, itemId)
 	if S.Battle.isInBattle(player) or typeof(itemId) ~= "string" then
 		return
 	end
 	local shop = openShops[player]
-	local item = S.PlayerData.itemsById[itemId]
-	if not shop or not item or not shop.items[itemId] then
+	local kind, def = DB.find(itemId)
+	if not shop or not kind or not shop.items[itemId] then
 		return -- お店を開いていない・その店に無い品
 	end
 	if not isNear(player, shop.keeper) then
@@ -74,35 +75,26 @@ local function onBuy(player, itemId)
 		return
 	end
 	local gold = player:GetAttribute("Gold")
-
-	if item.Kind == "herb" and player:GetAttribute("Herbs") >= Config.MaxHerbs then
-		Notice:FireClient(player, ("薬草は %d 個までしか持てない。"):format(Config.MaxHerbs))
+	local max = DB.maxOf(itemId)
+	if S.PlayerData.itemCount(player, itemId) >= max then
+		if kind == "item" then
+			Notice:FireClient(player, ("%sは %d 個までしか持てない。"):format(def.Name, max))
+		else
+			Notice:FireClient(player, ("%sはもう持っている。"):format(def.Name))
+		end
 		return
 	end
-	if
-		item.Kind == "weapon" and player:GetAttribute("Weapon") == item.Id
-		or item.Kind == "shield" and player:GetAttribute("Shield") == item.Id
-	then
-		Notice:FireClient(player, ("%sはもう装備している。"):format(item.Name))
-		return
-	end
-	if gold < item.Price then
+	if gold < (def.Price or 0) then
 		Notice:FireClient(player, "お金が足りない！")
 		return
 	end
-
-	S.PlayerData.setGold(player, gold - item.Price)
-	if item.Kind == "herb" then
-		player:SetAttribute("Herbs", player:GetAttribute("Herbs") + 1)
-		Notice:FireClient(player, "薬草を買った。")
-	elseif item.Kind == "weapon" then
-		player:SetAttribute("Weapon", item.Id)
-		player:SetAttribute("EquipAtk", item.Atk)
-		Notice:FireClient(player, ("%sを装備した！"):format(item.Name))
-	elseif item.Kind == "shield" then
-		player:SetAttribute("Shield", item.Id)
-		player:SetAttribute("EquipDef", item.Def)
-		Notice:FireClient(player, ("%sを装備した！"):format(item.Name))
+	S.PlayerData.setGold(player, gold - (def.Price or 0))
+	S.PlayerData.addItem(player, itemId, 1)
+	if kind == "item" then
+		Notice:FireClient(player, ("%sを買った。"):format(def.Name))
+	else
+		S.PlayerData.equip(player, kind == "weapon" and "Weapon" or "Armor", itemId)
+		Notice:FireClient(player, ("%sを装備した！"):format(def.Name))
 	end
 end
 

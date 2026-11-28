@@ -37,18 +37,7 @@ local function questState(player, questId)
 end
 
 local function itemCount(player, itemId)
-	local item = S.PlayerData.itemsById[itemId]
-	if not item then
-		return 0
-	end
-	if item.Kind == "herb" then
-		return player:GetAttribute("Herbs")
-	elseif item.Kind == "weapon" then
-		return player:GetAttribute("Weapon") == itemId and 1 or 0
-	elseif item.Kind == "shield" then
-		return player:GetAttribute("Shield") == itemId and 1 or 0
-	end
-	return 0
+	return S.PlayerData.itemCount(player, itemId)
 end
 
 local function stateFor(player, eventId): Conditions.State
@@ -166,20 +155,17 @@ local function onReply(player, seq, choice)
 end
 
 ---------------------------------------------------------------- アイテム
+-- 持ち物に入れる（武器・防具は、何も装備していなければ装備する）
 local function giveItem(player, itemId, count)
-	local item = S.PlayerData.itemsById[itemId]
-	if not item then
+	local kind = S.PlayerData.db.find(itemId)
+	if not kind then
 		warn(("[Events] 知らないアイテム %s"):format(tostring(itemId)))
 		return
 	end
-	if item.Kind == "herb" then
-		player:SetAttribute("Herbs", math.min(Config.MaxHerbs, player:GetAttribute("Herbs") + count))
-	elseif item.Kind == "weapon" then
-		player:SetAttribute("Weapon", item.Id)
-		player:SetAttribute("EquipAtk", item.Atk)
-	elseif item.Kind == "shield" then
-		player:SetAttribute("Shield", item.Id)
-		player:SetAttribute("EquipDef", item.Def)
+	S.PlayerData.addItem(player, itemId, count)
+	local slot = (kind == "weapon" and "Weapon") or (kind == "armor" and "Armor") or nil
+	if slot and player:GetAttribute(slot) == "" then
+		S.PlayerData.equip(player, slot, itemId)
 	end
 end
 
@@ -219,6 +205,9 @@ local function makeCtx(player, eventId, def): Interpreter.Ctx
 		end,
 		giveItem = function(id, count)
 			giveItem(player, id, count)
+		end,
+		takeItem = function(id, count)
+			return S.PlayerData.removeItem(player, id, count)
 		end,
 		giveExp = function(amount)
 			local lines = {}

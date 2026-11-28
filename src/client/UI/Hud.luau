@@ -2,6 +2,7 @@
 -- フィールドでは1行の細いバー（HudBar）にして、正面の遠くの景色（敵やボス）を隠さないようにする。
 -- 戦闘中は詳しい HUD（HUD）に切り替える（切り替えは Layout）
 local Players = game:GetService("Players")
+local HttpService = game:GetService("HttpService")
 
 local U = require(script.Parent)
 local player = Players.LocalPlayer
@@ -25,6 +26,15 @@ function Hud.value(name)
 	return player:GetAttribute(name) or 0
 end
 
+-- いま表示している持ち物（Id → 数）。戦闘中はメッセージの行の時点の数
+function Hud.inventory()
+	local raw = Hud.value("Inventory")
+	local ok, inv = pcall(function()
+		return HttpService:JSONDecode(raw)
+	end)
+	return (ok and typeof(inv) == "table") and inv or {}
+end
+
 function Hud.refresh()
 	if player:GetAttribute("Level") == nil or not parts.title then
 		return
@@ -43,12 +53,7 @@ function Hud.refresh()
 	parts.setHP(a("HP") / math.max(1, a("MaxHP")))
 	parts.setMP(a("MP") / math.max(1, a("MaxMP")))
 	parts.setEXP(a("Exp") / math.max(1, a("NextExp")))
-	parts.invText.Text = ("%dG   薬草×%d   攻%d 防%d"):format(
-		a("Gold"),
-		a("Herbs"),
-		a("Atk") + a("EquipAtk"),
-		a("Def") + a("EquipDef")
-	)
+	parts.invText.Text = ("%dG   攻%d 防%d"):format(a("Gold"), a("Atk") + a("EquipAtk"), a("Def") + a("EquipDef"))
 	-- フィールド用の1行バー
 	parts.barTitle.Text = title
 	parts.barHPText.Text = ("HP %d/%d"):format(a("HP"), a("MaxHP"))

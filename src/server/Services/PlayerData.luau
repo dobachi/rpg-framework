@@ -1,24 +1,28 @@
 -- プレイヤーの状態（属性）を扱う部品。
--- 初期化・お金・経験値とレベルアップ・セーブデータの反映・保存と読み込み・参加と退出・自然回復
+-- 初期化・お金・持ち物と装備・経験値とレベルアップ・セーブデータの反映・保存と読み込み・参加と退出・自然回復
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local HttpService = game:GetService("HttpService")
 
 local S = require(script.Parent)
 local RPG = ReplicatedStorage:WaitForChild("RPG")
 local Config = require(RPG:WaitForChild("Config"))
-local Items = require(RPG:WaitForChild("Data"):WaitForChild("Items"))
-local Quests = require(RPG.Data:WaitForChild("Quests"))
-local Stats = require(RPG:WaitForChild("Lib"):WaitForChild("Stats"))
-local SaveData = require(RPG.Lib:WaitForChild("SaveData"))
+local Quests = require(RPG:WaitForChild("Data"):WaitForChild("Quests"))
+local Lib = RPG:WaitForChild("Lib")
+local Stats = require(Lib:WaitForChild("Stats"))
+local SaveData = require(Lib:WaitForChild("SaveData"))
+local Inventory = require(Lib:WaitForChild("Inventory"))
+local Traits = require(Lib:WaitForChild("Traits"))
+local DB = require(Lib:WaitForChild("GameDB"))
 local Notice = RPG:WaitForChild("Remotes"):WaitForChild("Notice")
 
 local PlayerData = {}
 
--- アイテムを Id で引く表
-PlayerData.itemsById = {}
-for _, item in ipairs(Items) do
-	PlayerData.itemsById[item.Id] = item
-end
+PlayerData.db = DB -- データベース（ほかの部品からも使う）
+local actor = DB.actor
+
+-- 持ち物（Id → 数）。サーバーが持ち、属性 Inventory（JSON）でクライアントに伝える
+local inventories: { [Player]: { [string]: number } } = setmetatable({}, { __mode = "k" }) :: any
 
 ---------------------------------------------------------------- ステータス
 local function syncLeaderstats(player)
@@ -30,10 +34,10 @@ end
 
 -- はじめの状態にする（参加したとき・検証で読み込みなおすとき）
 function PlayerData.setup(player)
-	local b = Config.Base
+	local b = actor.Base
 	player:SetAttribute("Level", 1)
 	player:SetAttribute("Exp", 0)
-	player:SetAttribute("NextExp", Stats.expToNext(1))
+	player:SetAttribute("NextExp", Stats.expToNext(actor, 1))
 	player:SetAttribute("MaxHP", b.MaxHP)
 	player:SetAttribute("HP", b.MaxHP)
 	player:SetAttribute("MaxMP", b.MaxMP)
@@ -42,11 +46,12 @@ function PlayerData.setup(player)
 	player:SetAttribute("Def", b.Def)
 	player:SetAttribute("InBattle", false)
 	player:SetAttribute("Gold", 0)
-	player:SetAttribute("Herbs", 0)
-	player:SetAttribute("Weapon", "") -- 装備中のアイテムId
-	player:SetAttribute("Shield", "")
-	player:SetAttribute("EquipAtk", 0)
+	player:SetAttribute("Weapon", "") -- 装備中の武器の Id
+	player:SetAttribute("Armor", "") -- 装備中の防具の Id
+	player:SetAttribute("EquipAtk", 0) -- 装備による攻撃・防御の増減
 	player:SetAttribute("EquipDef", 0)
+	inventories[player] = {}
+	PlayerData.syncInventory(player)
 	player:SetAttribute("QuestIndex", 1) -- いま取り組んでいるクエスト（#Quests+1 なら全部完了）
 	player:SetAttribute("QuestState", "none") -- none: 未受注 / active: 進行中 / ready: 報告待ち
 	player:SetAttribute("QuestCount", 0)
@@ -84,6 +89,91 @@ function PlayerData.setGold(player, amount)
 	end
 end
 
+---------------------------------------------------------------- 持ち物と装備
+function PlayerData.inventory(player)
+	local inv = inventories[player]
+	if not inv then
+		inv = {}
+		inventories[player] = inv
+	end
+	return inv
+end
+
+function PlayerData.syncInventory(player)
+	player:SetAttribute("Inventory", HttpService:JSONEncode(PlayerData.inventory(player)))
+end
+
+function PlayerData.itemCount(player, id)
+	return Inventory.count(PlayerData.inventory(player), id)
+end
+
+-- 持ち物に足す（上限まで）。実際に増えた数を返す
+function PlayerData.addItem(player, id, n)
+	local added = Inventory.add(PlayerData.inventory(player), id, n or 1, DB.maxOf(id))
+	if added > 0 then
+		PlayerData.syncInventory(player)
+	end
+	return added
+end
+
+-- 持ち物から減らす。足りなければ減らさず false。装備していたものが無くなったら外す
+function PlayerData.removeItem(player, id, n)
+	if not Inventory.remove(PlayerData.inventory(player), id, n or 1) then
+		return false
+	end
+	for _, slot in ipairs({ "Weapon", "Armor" }) do
+		if player:GetAttribute(slot) == id and PlayerData.itemCount(player, id) == 0 then
+			player:SetAttribute(slot, "")
+		end
+	end
+	PlayerData.syncInventory(player)
+	PlayerData.recalc(player)
+	return true
+end
+
+-- 装備する（持っている武器・防具だけ）。"" を渡すと外す（slot は "Weapon" か "Armor"）
+function PlayerData.equip(player, slot, id)
+	if id ~= "" then
+		local kind: string? = DB.find(id)
+		local want = if slot == "Weapon" then "weapon" else "armor"
+		if kind ~= want then
+			return false
+		end
+		if PlayerData.itemCount(player, id) == 0 then
+			return false
+		end
+	end
+	player:SetAttribute(slot, id)
+	PlayerData.recalc(player)
+	return true
+end
+
+-- 能力値を計算しなおす: レベルの値（最強モードならその値）＋ 装備の特徴。HP・MP は新しい最大を超えない
+function PlayerData.recalc(player)
+	local base = Stats.forLevel(actor, player:GetAttribute("Level"))
+	if player:GetAttribute("DebugBoost") and S.Debug and S.Debug.boostStats then
+		for k, v in pairs(S.Debug.boostStats()) do
+			base[k] = v
+		end
+	end
+	local _, weapon = DB.find(player:GetAttribute("Weapon") or "")
+	local _, armor = DB.find(player:GetAttribute("Armor") or "")
+	local bonus = Traits.sum({ weapon, armor })
+	player:SetAttribute("Atk", base.Atk)
+	player:SetAttribute("Def", base.Def)
+	player:SetAttribute("EquipAtk", bonus.Atk)
+	player:SetAttribute("EquipDef", bonus.Def)
+	player:SetAttribute("MaxHP", base.MaxHP + bonus.MaxHP)
+	player:SetAttribute("MaxMP", base.MaxMP + bonus.MaxMP)
+	player:SetAttribute("HP", math.min(player:GetAttribute("HP") or 0, player:GetAttribute("MaxHP")))
+	player:SetAttribute("MP", math.min(player:GetAttribute("MP") or 0, player:GetAttribute("MaxMP")))
+end
+
+-- いま使える技（覚えている技の Id）
+function PlayerData.skills(player)
+	return Stats.skillsAt(actor, player:GetAttribute("Level"))
+end
+
 function PlayerData.totalAtk(player)
 	return player:GetAttribute("Atk") + player:GetAttribute("EquipAtk")
 end
@@ -105,26 +195,38 @@ end
 function PlayerData.addExp(player, amount, log: { any })
 	local exp = player:GetAttribute("Exp") + amount
 	local level = player:GetAttribute("Level")
-	while exp >= Stats.expToNext(level) do
-		exp -= Stats.expToNext(level)
+	local before = Stats.skillsAt(actor, level)
+	while exp >= Stats.expToNext(actor, level) do
+		exp -= Stats.expToNext(actor, level)
 		level += 1
-		for stat, inc in pairs(Config.Growth) do
-			player:SetAttribute(stat, player:GetAttribute(stat) + inc)
-		end
+		player:SetAttribute("Level", level)
+		PlayerData.recalc(player)
 		player:SetAttribute("HP", player:GetAttribute("MaxHP"))
 		player:SetAttribute("MP", player:GetAttribute("MaxMP"))
 		table.insert(log, ("レベルが %d に上がった！"):format(level))
+		-- 新しく覚えた技
+		local known = {}
+		for _, id in ipairs(before) do
+			known[id] = true
+		end
+		for _, id in ipairs(Stats.skillsAt(actor, level)) do
+			local sk = DB.skills[id]
+			if not known[id] and sk then
+				table.insert(log, ("%sを覚えた！"):format(sk.Name))
+			end
+		end
+		before = Stats.skillsAt(actor, level)
 	end
 	player:SetAttribute("Level", level)
 	player:SetAttribute("Exp", exp)
-	player:SetAttribute("NextExp", Stats.expToNext(level))
+	player:SetAttribute("NextExp", Stats.expToNext(actor, level))
 	syncLeaderstats(player)
 end
 
 -- 戦闘メッセージの行に付ける「いまの数値」
 function PlayerData.snapshot(player)
 	local st = {}
-	for _, k in ipairs({ "HP", "MaxHP", "MP", "MaxMP", "Exp", "NextExp", "Level", "Gold", "Herbs" }) do
+	for _, k in ipairs({ "HP", "MaxHP", "MP", "MaxMP", "Exp", "NextExp", "Level", "Gold", "Inventory" }) do
 		st[k] = player:GetAttribute(k)
 	end
 	return st
@@ -132,10 +234,13 @@ end
 
 ---------------------------------------------------------------- セーブ・ロード
 local saveContext = {
-	expToNext = Stats.expToNext,
-	maxHerbs = Config.MaxHerbs,
-	items = PlayerData.itemsById,
+	expToNext = function(level)
+		return Stats.expToNext(actor, level)
+	end,
+	find = DB.find,
+	maxOf = DB.maxOf,
 	quests = Quests,
+	legacyHerbs = Config.LegacyHerbsItem, -- 古いセーブの Herbs（数）を、この道具として読む
 }
 
 -- 保存データをプレイヤーに反映する。おかしな値は SaveData.sanitize が範囲内に直す
@@ -146,20 +251,16 @@ function PlayerData.apply(player, data)
 	local d = SaveData.sanitize(data, saveContext)
 	player:SetAttribute("Level", d.Level)
 	player:SetAttribute("Exp", d.Exp)
-	player:SetAttribute("NextExp", Stats.expToNext(d.Level))
-	-- ステータスはレベルから計算しなおす（保存しない）
-	for stat, value in pairs(Stats.forLevel(d.Level)) do
-		player:SetAttribute(stat, value)
-	end
+	player:SetAttribute("NextExp", Stats.expToNext(actor, d.Level))
+	PlayerData.setGold(player, d.Gold)
+	-- 持ち物と装備。能力値はレベルと装備から計算しなおす（保存しない）
+	inventories[player] = d.Inventory
+	PlayerData.syncInventory(player)
+	player:SetAttribute("Weapon", d.Weapon)
+	player:SetAttribute("Armor", d.Armor)
+	PlayerData.recalc(player)
 	player:SetAttribute("HP", player:GetAttribute("MaxHP"))
 	player:SetAttribute("MP", player:GetAttribute("MaxMP"))
-	PlayerData.setGold(player, d.Gold)
-	player:SetAttribute("Herbs", d.Herbs)
-	-- 装備は Id から攻撃力・防御力を復元する
-	player:SetAttribute("Weapon", d.Weapon)
-	player:SetAttribute("EquipAtk", d.Weapon ~= "" and PlayerData.itemsById[d.Weapon].Atk or 0)
-	player:SetAttribute("Shield", d.Shield)
-	player:SetAttribute("EquipDef", d.Shield ~= "" and PlayerData.itemsById[d.Shield].Def or 0)
 	player:SetAttribute("QuestIndex", d.QuestIndex)
 	player:SetAttribute("QuestState", d.QuestState)
 	player:SetAttribute("QuestCount", d.QuestCount)
@@ -198,6 +299,7 @@ function PlayerData.save(player)
 		return false -- デバッグ中の状態でセーブデータを上書きしない
 	end
 	local data = S.SaveService.Snapshot(player)
+	data.Inventory = table.clone(PlayerData.inventory(player))
 	for k, v in pairs(S.GameState.export(player)) do
 		data[k] = v -- フラグ・変数・セルフフラグ
 	end

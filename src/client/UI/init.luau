@@ -1,0 +1,32 @@
+-- 画面の部品の登録簿。Main.client.luau が start() を呼ぶ。
+-- 各部品は `local U = require(script.Parent)` でこの表を受け取り、ほかの部品を U.<名前> で呼ぶ
+local UI = {}
+
+-- 起動の順番。前の部品が作った画面（HUD など）を後の部品が使う
+local ORDER = {
+	"Kit", -- 部品づくりの道具（起動処理なし）
+	"Screen", -- 画面のおおもと（ScreenGui）
+	"Hud",
+	"QuestTracker",
+	"BattleScreen",
+	"Notice",
+	"Shop",
+	"MessageWindow", -- 会話窓（イベント）
+	"Layout",
+	"DebugPanel",
+	"Ending",
+}
+
+function UI.start()
+	for _, name in ipairs(ORDER) do
+		UI[name] = require(script:WaitForChild(name))
+	end
+	for _, name in ipairs(ORDER) do
+		local part = UI[name]
+		if type(part) == "table" and part.init then
+			part.init()
+		end
+	end
+end
+
+return UI

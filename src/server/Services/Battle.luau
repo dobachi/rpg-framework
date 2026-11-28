@@ -1,0 +1,336 @@
+-- ターン制の戦闘を進める部品。ダメージや経験値はすべてサーバーで決める（クライアントは表示と入力だけ）
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local S = require(script.Parent)
+local RPG = ReplicatedStorage:WaitForChild("RPG")
+local Config = require(RPG:WaitForChild("Config"))
+local EnemyDefs = require(RPG:WaitForChild("Data"):WaitForChild("Enemies"))
+local BattleCalc = require(RPG:WaitForChild("Lib"):WaitForChild("BattleCalc"))
+local Remotes = RPG:WaitForChild("Remotes")
+local BattleStart = Remotes:WaitForChild("BattleStart")
+local BattleCommand = Remotes:WaitForChild("BattleCommand")
+local BattleUpdate = Remotes:WaitForChild("BattleUpdate")
+local BattleEnd = Remotes:WaitForChild("BattleEnd")
+local Notice = Remotes:WaitForChild("Notice")
+
+local Battle = {}
+
+-- 戦闘メッセージの1行。文字列か、演出（fx）とその時点の数値（st）付きの表
+export type LogLine = string | { text: string, fx: any?, st: any? }
+
+local battles = {} -- [player] = { enemy = Model, type = string, def = table, hp = number, busy = bool, turn = number, charged = bool }
+local cooldown = {} -- [player] = os.clock() まではエンカウントしない
+local noticeCooldown = {} -- [player] = os.clock() まではボスの「近づけない」を出さない
+local rng = Random.new()
+
+function Battle.isInBattle(player)
+	return battles[player] ~= nil
+end
+
+-- この秒数のあいだ、敵に触れても戦闘にならない
+function Battle.setCooldown(player, seconds)
+	cooldown[player] = os.clock() + seconds
+end
+
+---------------------------------------------------------------- メッセージと数値
+-- 戦闘メッセージの各行に「その行を表示する時点の数値」を付ける。
+-- クライアントは1行ずつ時間をかけて表示するので、HUD は属性ではなくこの数値に合わせて更新する
+-- （そうしないと、メッセージより先に HP やお金の表示が変わってしまう）
+-- まだ数値が付いていない行に、いまの数値を付ける。ステータスを変えたら、その行を足した直後に呼ぶ
+local function stamp(log: { LogLine }, player)
+	local st = S.PlayerData.snapshot(player)
+	for i, line in ipairs(log) do
+		if typeof(line) == "string" then
+			log[i] = { text = line, st = st }
+		elseif not line.st then
+			line.st = st
+		end
+	end
+end
+
+local function sendUpdate(player, bt, log: { LogLine })
+	stamp(log, player)
+	BattleUpdate:FireClient(player, { log = log, enemyHP = math.max(bt.hp, 0), enemyMaxHP = bt.def.MaxHP })
+end
+
+---------------------------------------------------------------- 開始・終了
+-- result: "win" / "lose" / "run"（逃げた・中断）
+function Battle.finish(player, result, log: { LogLine })
+	local bt = battles[player]
+	if not bt then
+		return
+	end
+	battles[player] = nil
+	cooldown[player] = os.clock() + Config.BattleCooldown
+	player:SetAttribute("InBattle", false)
+	if result ~= "lose" then
+		S.PlayerData.setFrozen(player, false)
+	end
+
+	if result == "win" then
+		S.Enemies.defeat(bt.enemy, bt.def, #log)
+	else
+		bt.enemy:SetAttribute("Busy", false)
+	end
+
+	if result == "lose" then
+		-- 全滅：お金は半分、経験値はそのまま。
+		-- 復活（全回復してスポーン地点へ戻す）は、メッセージが流れ終わって画面が暗くなってから行う
+		local gold = player:GetAttribute("Gold")
+		if gold > 0 then
+			S.PlayerData.setGold(player, math.floor(gold / 2))
+			table.insert(log, "お金が半分になってしまった……")
+		end
+		table.insert(log, "目の前が真っ暗になった……")
+		player:SetAttribute("Downed", true)
+		local wait = #log * Config.MessageDelay + Config.ReviveDelay
+		cooldown[player] = os.clock() + wait + Config.BattleCooldown
+		task.delay(wait, function()
+			-- 待っている間にデバッグでフェーズを切り替えたら（Downed が false に戻されていたら）何もしない
+			if not player.Parent or not player:GetAttribute("Downed") then
+				return
+			end
+			player:SetAttribute("HP", player:GetAttribute("MaxHP"))
+			player:SetAttribute("MP", player:GetAttribute("MaxMP"))
+			local spawn = workspace:FindFirstChildOfClass("SpawnLocation")
+			local char = player.Character
+			if spawn and char then
+				char:PivotTo(spawn.CFrame + Vector3.new(0, 4, 0))
+			end
+			S.PlayerData.setFrozen(player, false)
+			player:SetAttribute("Downed", false)
+		end)
+	end
+
+	stamp(log, player)
+	if player.Parent then
+		BattleEnd:FireClient(player, { result = result, log = log })
+	end
+end
+
+-- 戦闘を始める（条件は確かめない。tryStart か検証から呼ぶ）
+function Battle.start(player, enemy)
+	local enemyType = enemy:GetAttribute("EnemyType")
+	local def = EnemyDefs[enemyType]
+	if not def then
+		return
+	end
+	if def.RequiresQuest and not S.Quests.isUnlocked(player, def.RequiresQuest) then
+		if (noticeCooldown[player] or 0) < os.clock() then
+			noticeCooldown[player] = os.clock() + 4
+			Notice:FireClient(player, def.LockedText or "今は戦えないようだ。")
+		end
+		return
+	end
+	enemy:SetAttribute("Busy", true)
+	player:SetAttribute("InBattle", true)
+	battles[player] =
+		{ enemy = enemy, type = enemyType, def = def, hp = def.MaxHP, busy = false, turn = 0, charged = false }
+	S.PlayerData.setFrozen(player, true)
+	BattleStart:FireClient(player, {
+		name = def.DisplayName,
+		hp = def.MaxHP,
+		maxHP = def.MaxHP,
+		boss = def.Boss == true,
+		model = enemy, -- 戦う相手のモデル（ボスを倒したときの演出で映す）
+		noRun = def.NoRun == true,
+		st = S.PlayerData.snapshot(player),
+	})
+end
+
+-- フィールドで敵に触れたとき。戦えない状態なら何もしない
+function Battle.tryStart(player, enemy)
+	if
+		battles[player]
+		or player:GetAttribute("InEnding")
+		or player:GetAttribute("Downed")
+		or player:GetAttribute("InEvent")
+	then
+		return
+	end
+	if (cooldown[player] or 0) > os.clock() then
+		return
+	end
+	Battle.start(player, enemy)
+end
+
+-- 戦闘中にリセットした（キャラクターが作り直された）ら、戦闘は終了扱い
+function Battle.onRespawn(player)
+	if battles[player] then
+		Battle.finish(player, "run", { "戦闘が中断された。" })
+	end
+end
+
+function Battle.onLeave(player)
+	local bt = battles[player]
+	if bt then
+		bt.enemy:SetAttribute("Busy", false)
+	end
+	battles[player] = nil
+	cooldown[player] = nil
+	noticeCooldown[player] = nil
+end
+
+---------------------------------------------------------------- ターン
+local function onCommand(player, cmd)
+	local bt = battles[player]
+	if not bt or bt.busy or typeof(cmd) ~= "string" then
+		return
+	end
+	bt.busy = true
+
+	local def = bt.def
+	local name = player.DisplayName
+	local log: { LogLine } = {}
+	local defending = false
+
+	if cmd == "attack" then
+		local dmg = BattleCalc.physical(S.PlayerData.totalAtk(player), def.Def, rng)
+		bt.hp -= dmg
+		-- ログの行は文字列か { text, fx }。fx はその行を表示するときにクライアントが出す演出
+		table.insert(log, {
+			text = ("%sの攻撃！ %sに %d のダメージ！"):format(name, def.DisplayName, dmg),
+			fx = { kind = "hitEnemy", amount = dmg, hp = math.max(bt.hp, 0) },
+		})
+	elseif cmd == "fire" then
+		local mp = player:GetAttribute("MP")
+		if mp < Config.FireCost then
+			-- MP不足はターンを消費しない
+			sendUpdate(player, bt, { "MPが足りない！" })
+			bt.busy = false
+			return
+		end
+		player:SetAttribute("MP", mp - Config.FireCost)
+		local dmg = BattleCalc.fire(player:GetAttribute("Level"), rng) -- 呪文は防御を無視する
+		bt.hp -= dmg
+		table.insert(log, {
+			text = ("%sはファイアを唱えた！ %sに %d のダメージ！"):format(name, def.DisplayName, dmg),
+			fx = { kind = "fire", amount = dmg, hp = math.max(bt.hp, 0) },
+		})
+	elseif cmd == "herb" then
+		local herbs = player:GetAttribute("Herbs")
+		if herbs <= 0 then
+			sendUpdate(player, bt, { "薬草を持っていない！" })
+			bt.busy = false
+			return
+		end
+		player:SetAttribute("Herbs", herbs - 1)
+		local before = player:GetAttribute("HP")
+		local after = math.min(player:GetAttribute("MaxHP"), before + Config.HerbHeal)
+		player:SetAttribute("HP", after)
+		table.insert(log, {
+			text = ("%sは薬草を使った！ HPが %d 回復した！"):format(name, after - before),
+			fx = { kind = "heal", amount = after - before },
+		})
+	elseif cmd == "defend" then
+		defending = true
+		table.insert(log, ("%sは身を守っている。"):format(name))
+	elseif cmd == "run" then
+		if def.NoRun then
+			-- ボスからは逃げられない（ターンは消費しない）
+			sendUpdate(player, bt, { "ボスからは逃げられない！" })
+			bt.busy = false
+			return
+		end
+		if rng:NextNumber() < Config.RunChance then
+			Battle.finish(player, "run", { ("%sは逃げ出した！"):format(name), "うまく逃げきれた！" })
+			return
+		end
+		table.insert(log, "しかし回り込まれてしまった！")
+	else
+		bt.busy = false
+		return
+	end
+
+	stamp(log, player) -- ここまでの行は、プレイヤーの行動の結果の数値
+
+	-- 敵を倒した？
+	if bt.hp <= 0 then
+		if def.Boss then
+			table.insert(log, {
+				text = ("%sは崩れ落ちた……！"):format(def.DisplayName),
+				fx = { kind = "defeat", boss = true },
+			})
+		else
+			table.insert(log, { text = ("%sを倒した！"):format(def.DisplayName), fx = { kind = "defeat" } })
+		end
+		stamp(log, player) -- 経験値やお金が増える前の数値
+		-- 「経験値」の行では経験値のバーだけ進める（レベルが上がる場合は満タンで止める）。
+		-- HP の全回復やレベルの表示は「レベルが上がった」の行で変わる
+		local st = S.PlayerData.snapshot(player)
+		st.Exp = math.min(st.Exp + def.Exp, st.NextExp)
+		table.insert(log, { text = ("経験値を %d 獲得！"):format(def.Exp), st = st })
+		if def.Gold and def.Gold > 0 then
+			S.PlayerData.setGold(player, player:GetAttribute("Gold") + def.Gold)
+			local st2 = table.clone(st)
+			st2.Gold = player:GetAttribute("Gold")
+			table.insert(log, { text = ("%d ゴールドを手に入れた！"):format(def.Gold), st = st2 })
+		end
+		S.PlayerData.addExp(player, def.Exp, log) -- レベルアップの行は、あとで上がった後の数値が付く
+		player:SetAttribute("Kills", player:GetAttribute("Kills") + 1)
+		S.Quests.onEnemyDefeated(player, bt.type, log)
+		sendUpdate(player, bt, {})
+		Battle.finish(player, "win", log)
+		return
+	end
+
+	-- 敵のターン
+	bt.turn += 1
+	local hp = player:GetAttribute("HP")
+	if def.ChargeEvery and not bt.charged and bt.turn % def.ChargeEvery == 0 then
+		-- 力をためる（このターンは攻撃しない）。次のターンに強攻撃
+		bt.charged = true
+		table.insert(
+			log,
+			{ text = ("%sは力をためている……！"):format(def.DisplayName), fx = { kind = "charge" } }
+		)
+		stamp(log, player)
+	else
+		local power = 1
+		if bt.charged then
+			bt.charged = false
+			power = def.ChargePower or 2
+			table.insert(log, ("%sの痛恨の一撃！"):format(def.DisplayName))
+			stamp(log, player) -- ダメージを受ける前の数値
+		end
+		local dmg = BattleCalc.physical(def.Atk * power, S.PlayerData.totalDef(player), rng)
+		if defending then
+			dmg = BattleCalc.defended(dmg)
+		end
+		hp = math.max(0, hp - dmg)
+		player:SetAttribute("HP", hp)
+		table.insert(log, {
+			text = ("%sの攻撃！ %sは %d のダメージを受けた！"):format(def.DisplayName, name, dmg),
+			fx = { kind = "hitPlayer", amount = dmg, heavy = power > 1 },
+		})
+	end
+
+	if hp <= 0 then
+		table.insert(log, ("%sは力尽きた……"):format(name))
+		stamp(log, player) -- お金が減る前の数値
+		sendUpdate(player, bt, {})
+		Battle.finish(player, "lose", log)
+		return
+	end
+
+	sendUpdate(player, bt, log)
+	bt.busy = false
+end
+
+---------------------------------------------------------------- 検証用
+function Battle.getState(player)
+	local bt = battles[player]
+	return bt and { hp = bt.hp, turn = bt.turn, charged = bt.charged, type = bt.type } or nil
+end
+
+function Battle.setEnemyHP(player, hp)
+	if battles[player] then
+		battles[player].hp = hp
+	end
+end
+
+function Battle.init()
+	BattleCommand.OnServerEvent:Connect(onCommand)
+end
+
+return Battle

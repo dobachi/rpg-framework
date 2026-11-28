@@ -1,0 +1,34 @@
+-- サーバーの部品の登録簿。Main.server.luau が start() を呼ぶ。
+-- 各部品は `local S = require(script.Parent)` でこの表を受け取り、ほかの部品を S.<名前> で呼ぶ
+-- （部品同士で直接 require し合うと循環してしまうため、実際に呼ぶときに引く）
+local Services = {}
+
+-- 読み込みと起動の順番。前の部品が作ったもの（マップなど）を後の部品が使う
+local ORDER = {
+	"World", -- マップを組み立てる
+	"SaveService",
+	"GameState", -- フラグ・変数・セルフフラグ
+	"PlayerData",
+	"Enemies",
+	"Battle",
+	"Quests",
+	"Story",
+	"Town",
+	"Events", -- イベント（会話・依頼・お店・宿屋など。中身は Data/Events）
+	"Debug",
+	"TestHook",
+}
+
+function Services.start()
+	for _, name in ipairs(ORDER) do
+		Services[name] = require(script:WaitForChild(name))
+	end
+	for _, name in ipairs(ORDER) do
+		local service = Services[name]
+		if type(service) == "table" and service.init then
+			service.init()
+		end
+	end
+end
+
+return Services

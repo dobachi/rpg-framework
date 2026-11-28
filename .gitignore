@@ -1,0 +1,4 @@
+sourcemap.json
+.luau-lsp/
+/build/
+__pycache__/

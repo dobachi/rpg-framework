@@ -1,0 +1,450 @@
+-- 戦闘画面。メッセージを1行ずつ出し、その行の演出と数値（HUD）をそろえて見せる。
+-- サーバーからの戦闘イベントは順番に処理する（メッセージが追い越さないように）
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+local GuiService = game:GetService("GuiService")
+
+local U = require(script.Parent)
+local RPG = ReplicatedStorage:WaitForChild("RPG")
+local Config = require(RPG:WaitForChild("Config"))
+local Remotes = RPG:WaitForChild("Remotes")
+local BattleStart = Remotes:WaitForChild("BattleStart")
+local BattleCommand = Remotes:WaitForChild("BattleCommand")
+local BattleUpdate = Remotes:WaitForChild("BattleUpdate")
+local BattleEnd = Remotes:WaitForChild("BattleEnd")
+local player = Players.LocalPlayer
+
+local BattleScreen = {}
+BattleScreen.buttons = {} -- 戦闘コマンドのボタン（Layout が大きさを変える）
+-- 画面の部品（init で作る。Layout が位置と大きさを変える）
+BattleScreen.frame = nil :: any
+BattleScreen.enemyWin = nil :: any
+BattleScreen.message = nil :: any
+BattleScreen.messageText = nil :: any
+BattleScreen.commands = nil :: any
+BattleScreen.commandList = nil :: any
+
+local enemyName, setEnemyHP, enemyStroke, msgText, blackout, flashPanel
+local fireBtn, herbBtn, runBtn
+local busy = true
+local enemyMaxHP = 1
+local currentBattleIsBoss = false
+local currentEnemyModel = nil -- 戦っている相手のモデル（ボスの演出で映す）
+
+---------------------------------------------------------------- コマンド
+local function setCommandsEnabled(on)
+	busy = not on
+	for _, b in ipairs(BattleScreen.buttons) do
+		b.TextTransparency = on and 0 or 0.6
+	end
+end
+
+local function addCommand(order, label, cmd)
+	local Kit = U.Kit
+	local b = Kit.make("TextButton", {
+		LayoutOrder = order,
+		Size = UDim2.new(1, 0, 0, 34),
+		BackgroundTransparency = 1,
+		Font = Kit.FONT,
+		TextSize = 24,
+		TextColor3 = Kit.WHITE,
+		Text = "  " .. label,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		AutoButtonColor = false,
+	}, BattleScreen.commands)
+	b:SetAttribute("Label", label)
+	local function lbl()
+		return b:GetAttribute("Label")
+	end
+	b.MouseEnter:Connect(function()
+		if not busy then
+			b.Text = "▶ " .. lbl()
+		end
+	end)
+	b.MouseLeave:Connect(function()
+		b.Text = "  " .. lbl()
+	end)
+	b.Activated:Connect(function()
+		if busy then
+			return
+		end
+		setCommandsEnabled(false)
+		b.Text = "  " .. lbl()
+		BattleCommand:FireServer(cmd)
+	end)
+	table.insert(BattleScreen.buttons, b)
+	return b
+end
+
+local function refreshHerbButton()
+	local label = ("薬草 ×%d"):format(U.Hud.value("Herbs"))
+	herbBtn:SetAttribute("Label", label)
+	herbBtn.Text = "  " .. label
+end
+
+---------------------------------------------------------------- 演出
+local function flash(color, alpha, duration)
+	flashPanel.BackgroundColor3 = color
+	flashPanel.BackgroundTransparency = alpha
+	TweenService:Create(flashPanel, TweenInfo.new(duration), { BackgroundTransparency = 1 }):Play()
+end
+
+-- 部品を小刻みにゆらして元の位置に戻す
+local shaking = {}
+local function shake(objs, strength, duration)
+	for _, o in ipairs(objs) do
+		if not shaking[o] then
+			shaking[o] = true
+			task.spawn(function()
+				local base = o.Position
+				local t = os.clock()
+				while os.clock() - t < duration do
+					local k = math.floor(strength * (1 - (os.clock() - t) / duration))
+					o.Position = base + UDim2.fromOffset(math.random(-k, k), math.random(-k, k))
+					task.wait(0.03)
+				end
+				o.Position = base
+				shaking[o] = nil
+			end)
+		end
+	end
+end
+
+-- 数字をふわっと浮かせて消す。anchor の中心あたりに出す
+local function popNumber(textValue, color, anchor)
+	local gui = U.Screen.gui
+	local pos = anchor.AbsolutePosition + anchor.AbsoluteSize / 2 - gui.AbsolutePosition
+	local label = U.Kit.make("TextLabel", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromOffset(pos.X, pos.Y),
+		Size = UDim2.fromOffset(160, 50),
+		BackgroundTransparency = 1,
+		Font = U.Kit.FONT,
+		TextSize = 44,
+		Text = textValue,
+		TextColor3 = color,
+		TextStrokeTransparency = 0,
+		ZIndex = 60,
+	}, gui)
+	TweenService:Create(label, TweenInfo.new(0.9, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Position = UDim2.fromOffset(pos.X, pos.Y - 60),
+		TextTransparency = 1,
+		TextStrokeTransparency = 1,
+	}):Play()
+	task.delay(1, function()
+		label:Destroy()
+	end)
+end
+
+-- 敵ウィンドウの名前を点滅させる
+local function blinkEnemy(times)
+	task.spawn(function()
+		for _ = 1, times do
+			enemyName.TextTransparency = 0.8
+			task.wait(0.06)
+			enemyName.TextTransparency = 0
+			task.wait(0.06)
+		end
+	end)
+end
+
+local FX = {}
+function FX.hitEnemy(fx)
+	blinkEnemy(3)
+	shake({ BattleScreen.enemyWin }, 8, 0.25)
+	popNumber(tostring(fx.amount), U.Kit.WHITE, BattleScreen.enemyWin)
+end
+function FX.fire(fx)
+	flash(Color3.fromRGB(255, 120, 30), 0.35, 0.5)
+	blinkEnemy(4)
+	shake({ BattleScreen.enemyWin }, 10, 0.35)
+	popNumber(tostring(fx.amount), Color3.fromRGB(255, 170, 60), BattleScreen.enemyWin)
+end
+function FX.hitPlayer(fx)
+	local heavy = fx.heavy
+	flash(Color3.fromRGB(200, 0, 0), heavy and 0.3 or 0.6, heavy and 0.5 or 0.3)
+	shake(
+		{ BattleScreen.message, BattleScreen.commands, BattleScreen.enemyWin, U.Hud.panel },
+		heavy and 18 or 8,
+		heavy and 0.5 or 0.25
+	)
+	popNumber(tostring(fx.amount), Color3.fromRGB(255, 90, 90), U.Hud.panel)
+end
+function FX.heal(fx)
+	flash(Color3.fromRGB(80, 255, 120), 0.75, 0.4)
+	popNumber("+" .. fx.amount, Color3.fromRGB(120, 255, 140), U.Hud.panel)
+end
+function FX.charge()
+	-- 敵ウィンドウの枠が赤く脈打つ
+	task.spawn(function()
+		for _ = 1, 3 do
+			TweenService
+				:Create(enemyStroke, TweenInfo.new(0.15), { Color = Color3.fromRGB(255, 80, 40), Thickness = 6 })
+				:Play()
+			task.wait(0.15)
+			TweenService:Create(enemyStroke, TweenInfo.new(0.15), { Color = U.Kit.WHITE, Thickness = 3 }):Play()
+			task.wait(0.15)
+		end
+	end)
+	shake({ BattleScreen.enemyWin }, 4, 0.9)
+end
+function FX.defeat(fx)
+	if fx.boss then
+		-- ボス：白く光って大きくゆれ、名前が点滅してからゆっくり消える
+		U.Screen.countFx("bossDefeat")
+		flash(Color3.new(1, 1, 1), 0.1, 1.2)
+		shake({ BattleScreen.message, BattleScreen.commands, BattleScreen.enemyWin, U.Hud.panel }, 20, 0.9)
+		task.spawn(function()
+			blinkEnemy(8)
+			task.wait(1)
+			TweenService:Create(enemyName, TweenInfo.new(1.2), { TextTransparency = 1 }):Play()
+		end)
+		return
+	end
+	TweenService:Create(enemyName, TweenInfo.new(0.6), { TextTransparency = 1 }):Play()
+end
+
+local function playFx(fx)
+	local fn = fx and FX[fx.kind]
+	if not fn then
+		return
+	end
+	U.Screen.countFx(fx.kind) -- 検証用に、出した演出の回数を記録しておく
+	if fx.hp then
+		setEnemyHP(fx.hp / enemyMaxHP)
+	end
+	fn(fx)
+end
+
+---------------------------------------------------------------- メッセージ
+-- メッセージを一行ずつ表示（最新4行を残す）。行は文字列か { text, fx, st }
+local lines = {}
+local function pushLines(newLines)
+	for _, l in ipairs(newLines) do
+		local isTable = typeof(l) == "table"
+		table.insert(lines, isTable and l.text or l)
+		while #lines > 4 do
+			table.remove(lines, 1)
+		end
+		msgText.Text = table.concat(lines, "\n")
+		-- この行の時点の数値で HUD を描きなおす
+		if isTable and l.st then
+			U.Hud.setDisplayStats(l.st)
+			refreshHerbButton()
+		end
+		if isTable then
+			playFx(l.fx)
+		end
+		task.wait(Config.MessageDelay)
+	end
+end
+
+-- サーバーからのイベントは順番に処理する（メッセージが追い越さないように）
+local queue = {}
+local running = false
+local function enqueue(fn)
+	table.insert(queue, fn)
+	if running then
+		return
+	end
+	running = true
+	task.spawn(function()
+		while #queue > 0 do
+			local job = table.remove(queue, 1)
+			if job then
+				job()
+			end
+		end
+		running = false
+	end)
+end
+
+-- ボスを倒したあと、崩れ落ちるところをカメラで見せる（HUD は隠す）。約5秒
+local function bossCinematic(boss)
+	local gui = U.Screen.gui
+	local camera = workspace.CurrentCamera
+	if not boss or not boss.Parent then
+		return
+	end
+	U.Screen.countFx("bossCinematic")
+	local target = boss:GetPivot().Position
+	-- ボスの正面（入口側 +Z）の斜め上から見下ろす
+	local view = CFrame.lookAt(target + Vector3.new(12, 8, 30), target + Vector3.new(0, 3, 0))
+	gui.Enabled = false
+	camera.CameraType = Enum.CameraType.Scriptable
+	TweenService:Create(camera, TweenInfo.new(0.8, Enum.EasingStyle.Quad), { CFrame = view }):Play()
+	task.wait(5)
+	camera.CameraType = Enum.CameraType.Custom
+	-- その間にエンディングが始まっていたら、元の画面は出さない（エンディング側が戻す）
+	if not player:GetAttribute("InEnding") and not player.PlayerGui:FindFirstChild("Ending") then
+		gui.Enabled = true
+	end
+end
+
+-- 戦闘を閉じて、HUD を属性の値に戻す
+local function closeBattle()
+	BattleScreen.frame.Visible = false
+	U.Hud.setDisplayStats(nil)
+	refreshHerbButton()
+end
+
+---------------------------------------------------------------- 画面づくり
+function BattleScreen.init()
+	local Kit = U.Kit
+	local gui = U.Screen.gui
+	local battle = Kit.make(
+		"Frame",
+		{ Name = "Battle", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false, ZIndex = 5 },
+		gui
+	)
+	BattleScreen.frame = battle
+	-- 全滅したときに画面を真っ暗にする板（いちばん手前）
+	blackout = Kit.make("Frame", {
+		Name = "Blackout",
+		Size = UDim2.new(1, 600, 1, 600),
+		Position = UDim2.fromOffset(-300, -300),
+		BackgroundColor3 = Color3.new(0, 0, 0),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ZIndex = 100,
+		Visible = false,
+	}, gui)
+	-- 暗い背景（安全領域の外まではみ出させて、画面全体を覆う）
+	Kit.make("Frame", {
+		Name = "Dim",
+		Size = UDim2.new(1, 600, 1, 600),
+		Position = UDim2.fromOffset(-300, -300),
+		BackgroundColor3 = Color3.new(0, 0, 0),
+		BackgroundTransparency = 0.45,
+		BorderSizePixel = 0,
+		ZIndex = 0,
+	}, battle)
+
+	-- 敵の名前とHP（左上。戦闘中はチャット欄を隠すので空いている。上部中央は HUD が使う）
+	local enemyWin =
+		Kit.window({ Name = "EnemyWin", Size = UDim2.fromOffset(320, 76), Position = UDim2.fromOffset(16, 16) }, battle)
+	BattleScreen.enemyWin = enemyWin
+	enemyName = Kit.text(
+		{ Size = UDim2.new(1, 0, 0, 30), TextSize = 26, TextXAlignment = Enum.TextXAlignment.Center },
+		enemyWin
+	)
+	setEnemyHP = Kit.bar(
+		Color3.fromRGB(230, 70, 70),
+		{ Size = UDim2.new(1, 0, 0, 14), Position = UDim2.fromOffset(0, 38) },
+		enemyWin
+	)
+	enemyStroke = enemyWin:FindFirstChildOfClass("UIStroke")
+
+	-- メッセージウィンドウ（下部左）
+	local msgWin = Kit.window(
+		{ Name = "Message", Size = UDim2.new(1, -300, 0, 210), Position = UDim2.new(0, 16, 1, -226) },
+		battle
+	)
+	BattleScreen.message = msgWin
+	msgText = Kit.text({
+		Size = UDim2.fromScale(1, 1),
+		TextYAlignment = Enum.TextYAlignment.Top,
+		TextWrapped = true,
+		TextSize = 24,
+		LineHeight = 1.15,
+		Text = "",
+	}, msgWin)
+	BattleScreen.messageText = msgText
+
+	-- コマンドウィンドウ（下部右）
+	local cmdWin = Kit.window(
+		{ Name = "Commands", Size = UDim2.fromOffset(260, 210), Position = UDim2.new(1, -276, 1, -226) },
+		battle
+	)
+	BattleScreen.commands = cmdWin
+	BattleScreen.commandList =
+		Kit.make("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, cmdWin)
+	addCommand(1, "戦う", "attack")
+	fireBtn = addCommand(2, "ファイア", "fire")
+	herbBtn = addCommand(3, "薬草", "herb")
+	addCommand(4, "防御", "defend")
+	runBtn = addCommand(5, "逃げる", "run")
+	player:GetAttributeChangedSignal("Herbs"):Connect(refreshHerbButton)
+	refreshHerbButton()
+
+	-- 画面全体を一瞬染める板（戦闘画面のいちばん上）
+	flashPanel = Kit.make("Frame", {
+		Name = "Flash",
+		Size = UDim2.new(1, 600, 1, 600),
+		Position = UDim2.fromOffset(-300, -300),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ZIndex = 50,
+	}, battle)
+
+	battle:GetPropertyChangedSignal("Visible"):Connect(U.QuestTracker.refresh)
+
+	BattleStart.OnClientEvent:Connect(function(info)
+		enqueue(function()
+			lines = {}
+			msgText.Text = ""
+			enemyName.Text = info.name
+			enemyName.TextTransparency = 0
+			U.Hud.setDisplayStats(info.st)
+			enemyMaxHP = info.maxHP
+			enemyName.TextColor3 = info.boss and Color3.fromRGB(255, 120, 90) or Kit.WHITE
+			currentBattleIsBoss = info.boss == true
+			currentEnemyModel = info.model
+			runBtn.TextColor3 = info.noRun and Color3.fromRGB(150, 150, 150) or Kit.WHITE
+			setEnemyHP(info.hp / info.maxHP)
+			fireBtn.Text = "  ファイア"
+			refreshHerbButton()
+			U.Shop.close()
+			setCommandsEnabled(false)
+			battle.Visible = true
+			Kit.setChatVisible(false)
+			GuiService.TouchControlsEnabled = false -- スティックやジャンプボタンがコマンドに重ならないように
+			pushLines({ info.boss and (info.name .. "が立ちはだかった！") or (info.name .. "が現れた！") })
+			setCommandsEnabled(true)
+		end)
+	end)
+
+	BattleUpdate.OnClientEvent:Connect(function(data)
+		enqueue(function()
+			pushLines(data.log)
+			setEnemyHP(data.enemyHP / data.enemyMaxHP)
+			if #data.log > 0 then
+				setCommandsEnabled(true)
+			end
+		end)
+	end)
+
+	BattleEnd.OnClientEvent:Connect(function(data)
+		enqueue(function()
+			pushLines(data.log)
+			task.wait(0.8)
+			if data.result == "lose" then
+				-- 全滅：画面を暗くして、サーバーが復活させる（全回復・スポーン地点へ）のを待ってから明るくする
+				blackout.Visible = true
+				TweenService:Create(blackout, TweenInfo.new(0.8), { BackgroundTransparency = 0 }):Play()
+				task.wait(0.9)
+				local t = os.clock()
+				while player:GetAttribute("Downed") and os.clock() - t < 6 do
+					task.wait(0.1)
+				end
+				closeBattle()
+				task.wait(0.3)
+				local fade = TweenService:Create(blackout, TweenInfo.new(1), { BackgroundTransparency = 1 })
+				fade:Play()
+				fade.Completed:Connect(function()
+					blackout.Visible = false
+				end)
+			end
+			closeBattle()
+			Kit.setChatVisible(true)
+			GuiService.TouchControlsEnabled = true
+			setCommandsEnabled(false)
+			if data.result == "win" and currentBattleIsBoss then
+				bossCinematic(currentEnemyModel)
+			end
+		end)
+	end)
+end
+
+return BattleScreen

@@ -1,0 +1,5 @@
+std = "roblox"
+
+[lints]
+# 検証スクリプトは execute_luau の呼び出しをまたいで値を共有するため、_G を使う
+global_usage = "allow"

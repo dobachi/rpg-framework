@@ -1,5 +1,5 @@
 -- フィールドの敵を扱う部品。
--- 触れたら戦闘を始める・倒されたら消して復活させる・ボスの崩れ落ち・雑魚のうろつき
+-- 触れたら戦闘を始める・倒されたら消して復活させる・ボスの崩れ落ち・雑魚のうろつき・追いかける・逃げる
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
@@ -37,6 +37,12 @@ end
 
 -- 倒されたままの敵を、すぐ元に戻す
 function Enemies.revive(enemy)
+	-- うろつく敵は家（最初の位置）で復活する（追いかけた先で倒されても）
+	local home = enemy:GetAttribute("Home")
+	if home and enemy.PrimaryPart then
+		local cur = enemy.PrimaryPart.CFrame
+		enemy.PrimaryPart.CFrame = CFrame.new(home) * cur.Rotation
+	end
 	Enemies.setVisible(enemy, true)
 	enemy:SetAttribute("Defeated", false)
 	enemy:SetAttribute("Busy", false)
@@ -160,44 +166,167 @@ local function canMove(enemy)
 	return enemy.Parent ~= nil and not enemy:GetAttribute("Busy") and not enemy:GetAttribute("Defeated")
 end
 
--- 敵ごとにループを1つ持ち、体（PrimaryPart）だけを Tween で動かす。戦闘中・倒された後は止まる
+-- 追いかける相手として選べるプレイヤーか（戦闘中・会話中・エンディング中・全滅の復活待ちは追わない）
+local function canChase(player)
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	return player:GetAttribute("DataLoaded") == true
+		and hum ~= nil
+		and hum.Health > 0
+		and not player:GetAttribute("InBattle")
+		and not player:GetAttribute("InEvent")
+		and not player:GetAttribute("InEnding")
+		and not player:GetAttribute("Downed")
+end
+
+-- いちばん近い、追いかけられるプレイヤーとその距離（横の距離だけで測る）
+local function nearestPlayer(pos)
+	local best, bestDist = nil, math.huge
+	for _, p in ipairs(Players:GetPlayers()) do
+		local root = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+		if root and canChase(p) then
+			local d = Vector3.new(root.Position.X - pos.X, 0, root.Position.Z - pos.Z).Magnitude
+			if d < bestDist then
+				best, bestDist = p, d
+			end
+		end
+	end
+	return best, bestDist
+end
+
+-- 頭の上に「！」を少しのあいだ出す（追いかけ始めた合図）
+local function alert(enemy)
+	local root = enemy.PrimaryPart
+	local old = root:FindFirstChild("Alert")
+	if old then
+		old:Destroy()
+	end
+	local bb = Instance.new("BillboardGui")
+	bb.Name = "Alert"
+	bb.Size = UDim2.fromScale(2, 2)
+	bb.StudsOffset = Vector3.new(0, 4.5, 0)
+	bb.AlwaysOnTop = true
+	bb.MaxDistance = 80
+	local t = Instance.new("TextLabel")
+	t.Size = UDim2.fromScale(1, 1)
+	t.BackgroundTransparency = 1
+	t.Font = Enum.Font.SourceSansBold
+	t.Text = "！"
+	t.TextScaled = true
+	t.TextColor3 = Color3.fromRGB(255, 70, 70)
+	t.TextStrokeTransparency = 0
+	t.Parent = bb
+	bb.Parent = root
+	task.delay(1.2, function()
+		bb:Destroy()
+	end)
+end
+
+local CATCH_DISTANCE = 3.5 -- 追いかけてこの距離まで近づいたら、追いついたことにする
+
+-- 1歩ぶん動かす（向きを進む方へ。村の側には入らない）
+local function step(root, toward, speed, dt)
+	local pos = root.Position
+	local flat = Vector3.new(toward.X - pos.X, 0, toward.Z - pos.Z)
+	if flat.Magnitude < 0.05 then
+		return
+	end
+	local dir = flat.Unit
+	local nextPos = pos + dir * math.min(speed * dt, flat.Magnitude)
+	nextPos = Vector3.new(nextPos.X, pos.Y, math.min(nextPos.Z, Config.WanderMaxZ))
+	root.CFrame = CFrame.lookAt(nextPos, nextPos + dir)
+end
+
+-- 敵ごとにループを1つ持ち、体（PrimaryPart）だけを動かす。戦闘中・倒された後は止まる。
+-- ふるまい: 待つ → 家のまわりを歩く。Chase があれば近くのプレイヤーを追いかけ、離れたらあきらめて家へ戻る。
+-- Flee があり、プレイヤーのレベルが高ければ逃げる
 local function wander(enemy)
 	local root = enemy.PrimaryPart
 	local home = root.Position
-	enemy:SetAttribute("Home", home) -- うろつきの中心（確認用）
+	enemy:SetAttribute("Home", home) -- うろつきの中心（確認用・復活の位置）
+	local def = EnemyDefs[enemy:GetAttribute("EnemyType")] or {}
+	local chase, flee = def.Chase, def.Flee
 	local rng = Random.new()
+	local mode = "idle" -- idle / walk / chase / return / flee
+	local waitUntil = os.clock() + rng:NextNumber(Config.WanderPause[1], Config.WanderPause[2])
+	local walkTarget = home
+	local last = os.clock()
 	while enemy.Parent do
-		task.wait(rng:NextNumber(Config.WanderPause[1], Config.WanderPause[2]))
-		if canMove(enemy) then
-			-- 家（最初の位置）のまわりで、村側に入らない点を選ぶ
-			local angle = rng:NextNumber(0, math.pi * 2)
-			local dist = rng:NextNumber(3, Config.WanderRadius)
-			local target = home + Vector3.new(math.cos(angle) * dist, 0, math.sin(angle) * dist)
-			target = Vector3.new(target.X, root.Position.Y, math.min(target.Z, Config.WanderMaxZ))
-			local from = root.Position
-			local delta = target - from
-			if delta.Magnitude > 0.5 then
-				-- 進む向きに顔（-Z 面）を向けてから歩く
-				local goal = CFrame.lookAt(target, target + delta.Unit)
-				root.CFrame = CFrame.lookAt(from, from + delta.Unit)
-				enemy:SetAttribute("Moving", true)
-				local tween = TweenService:Create(
-					root,
-					TweenInfo.new(delta.Magnitude / Config.WanderSpeed, Enum.EasingStyle.Linear),
-					{ CFrame = goal }
-				)
-				tween:Play()
-				-- 歩いている途中で戦闘が始まったら、その場で止まる
-				while tween.PlaybackState == Enum.PlaybackState.Playing do
-					if not canMove(enemy) then
-						tween:Cancel()
-						break
-					end
-					task.wait(0.1)
-				end
-				enemy:SetAttribute("Moving", false)
-			end
+		task.wait()
+		local now = os.clock()
+		local dt = math.min(now - last, 0.1)
+		last = now
+		if not canMove(enemy) then
+			mode = "idle"
+			enemy:SetAttribute("Moving", false)
+			enemy:SetAttribute("Chasing", false)
+			continue
 		end
+		local pos = root.Position
+		local fromHome = Vector3.new(pos.X - home.X, 0, pos.Z - home.Z).Magnitude
+		local player, dist = nearestPlayer(pos)
+		local radius = chase and chase.Radius or (flee and 12) or 0
+		local strong = flee and player and (player:GetAttribute("Level") or 1) >= flee.Level
+		-- 戦闘の後のひと休み中は、追いかけも逃げもしない（歩くだけ）
+		if (enemy:GetAttribute("RestUntil") or 0) > now then
+			player = nil
+		end
+		-- だれを追う／だれから逃げるかを決める
+		if player and dist <= radius and strong then
+			mode = "flee"
+		elseif chase and player and not strong then
+			local leash = chase.Leash or 30
+			if mode == "chase" then
+				if dist > chase.Radius * 2 or fromHome > leash then
+					mode = "return" -- あきらめる
+				end
+			elseif dist <= chase.Radius and fromHome <= leash and mode ~= "return" then
+				mode = "chase"
+				alert(enemy)
+			end
+		elseif mode == "chase" or mode == "flee" then
+			mode = "return"
+		end
+		if mode == "flee" and (not player or dist > radius * 1.5) then
+			mode = "return"
+		end
+
+		local proot = player and player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+		if mode == "chase" and proot then
+			step(root, proot.Position, chase.Speed or 7, dt)
+			-- 追いついたら戦闘（体どうしの接触が取れないとき＝止まっているプレイヤーなどにも確実に）
+			if dist <= CATCH_DISTANCE then
+				S.Battle.tryStart(player, enemy)
+			end
+		elseif mode == "flee" and proot then
+			local away = pos + Vector3.new(pos.X - proot.Position.X, 0, pos.Z - proot.Position.Z).Unit * 5
+			-- 家から離れすぎない（Leash まで）
+			if Vector3.new(away.X - home.X, 0, away.Z - home.Z).Magnitude <= (chase and chase.Leash or 30) then
+				step(root, away, flee.Speed or 8, dt)
+			end
+		elseif mode == "return" then
+			step(root, home, (chase and chase.Speed or Config.WanderSpeed) * 0.7, dt)
+			if fromHome < 1 then
+				mode = "idle"
+				waitUntil = now + rng:NextNumber(Config.WanderPause[1], Config.WanderPause[2])
+			end
+		elseif mode == "walk" then
+			step(root, walkTarget, Config.WanderSpeed, dt)
+			if Vector3.new(walkTarget.X - pos.X, 0, walkTarget.Z - pos.Z).Magnitude < 0.3 then
+				mode = "idle"
+				waitUntil = now + rng:NextNumber(Config.WanderPause[1], Config.WanderPause[2])
+			end
+		elseif now >= waitUntil then
+			-- 家（最初の位置）のまわりで、村側に入らない点を選んで歩きだす
+			local angle = rng:NextNumber(0, math.pi * 2)
+			local d = rng:NextNumber(3, Config.WanderRadius)
+			local target = home + Vector3.new(math.cos(angle) * d, 0, math.sin(angle) * d)
+			walkTarget = Vector3.new(target.X, pos.Y, math.min(target.Z, Config.WanderMaxZ))
+			mode = "walk"
+		end
+		enemy:SetAttribute("Moving", mode ~= "idle")
+		enemy:SetAttribute("Chasing", mode == "chase")
+		enemy:SetAttribute("Fleeing", mode == "flee")
 	end
 end
 

@@ -160,6 +160,16 @@ end
 function actions.debugAction(player, actionId)
 	return S.Debug.applyAction(player, actionId)
 end
+-- うろつく敵を全部、家（最初の位置）に戻し、ひと休みも解く（前の検証で動かした敵が次の検証に響かないように）
+function actions.homeEnemies()
+	for _, e in ipairs(workspace:WaitForChild("Enemies"):GetChildren()) do
+		local home = e:GetAttribute("Home")
+		if home and e.PrimaryPart then
+			e.PrimaryPart.CFrame = CFrame.new(home) * e.PrimaryPart.CFrame.Rotation
+			e:SetAttribute("RestUntil", nil)
+		end
+	end
+end
 -- 倒された敵をすぐ復活させる（検証の順番に左右されないように）
 function actions.reviveEnemy(_, enemyName)
 	local enemy = S.Enemies.find(enemyName)

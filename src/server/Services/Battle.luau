@@ -74,6 +74,8 @@ function Battle.finish(player, result, log: { LogLine })
 		S.Enemies.defeat(bt.enemy, bt.def, #log)
 	else
 		bt.enemy:SetAttribute("Busy", false)
+		-- 逃げた・全滅した後、その敵はしばらく追いかけない（すぐまた捕まらないように）
+		bt.enemy:SetAttribute("RestUntil", os.clock() + Config.ChaseRest)
 	end
 
 	if result == "lose" then

@@ -44,3 +44,7 @@ Roblox でコマンド選択式の RPG を作るための基本部品。RPG ツ�
 
 ゲームのリポジトリの `framework/` で直してコミット・プッシュし、ゲーム側で submodule の版を進めてコミットする。
 直した後は、ゲーム側で `scripts/check.sh`・単体テスト・`RunAll` を通す。
+
+## ライセンス
+
+MIT License（`LICENSE`）

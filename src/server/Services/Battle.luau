@@ -6,6 +6,8 @@ local RPG = ReplicatedStorage:WaitForChild("RPG")
 local Config = require(RPG:WaitForChild("Config"))
 local EnemyDefs = require(RPG:WaitForChild("Data"):WaitForChild("Enemies"))
 local BattleCalc = require(RPG:WaitForChild("Lib"):WaitForChild("BattleCalc"))
+local Effects = require(RPG.Lib:WaitForChild("Effects"))
+local pickEnemySkill, enemySkill -- 敵の技（下で中身を入れる）
 local Remotes = RPG:WaitForChild("Remotes")
 local BattleStart = Remotes:WaitForChild("BattleStart")
 local BattleCommand = Remotes:WaitForChild("BattleCommand")
@@ -63,6 +65,7 @@ function Battle.finish(player, result, log: { LogLine })
 	battles[player] = nil
 	cooldown[player] = os.clock() + Config.BattleCooldown
 	player:SetAttribute("InBattle", false)
+	S.States.endBattle(player) -- 戦闘が終わると治る状態（眠りなど）
 	if result ~= "lose" then
 		S.PlayerData.setFrozen(player, false)
 	end
@@ -90,6 +93,7 @@ function Battle.finish(player, result, log: { LogLine })
 			if not player.Parent or not player:GetAttribute("Downed") then
 				return
 			end
+			S.States.clear(player) -- 復活したら状態も治る
 			player:SetAttribute("HP", player:GetAttribute("MaxHP"))
 			player:SetAttribute("MP", player:GetAttribute("MaxMP"))
 			local spawn = workspace:FindFirstChildOfClass("SpawnLocation")
@@ -171,10 +175,53 @@ function Battle.onLeave(player)
 	noticeCooldown[player] = nil
 end
 
+---------------------------------------------------------------- 敵の技
+-- 敵の技（Enemies の Skills = { { Skill = "Id", Rate = 0.3 } }）。Rate の確率で使い、使わなければ通常の攻撃
+pickEnemySkill = function(def)
+	for _, a in ipairs(def.Skills or {}) do
+		local sk = S.PlayerData.db.skills[a.Skill]
+		if sk and rng:NextNumber() < (a.Rate or 0) then
+			return sk
+		end
+	end
+	return nil
+end
+
+-- 敵が技を使う（相手はプレイヤー）。効果の結果を文章にして log に足す
+enemySkill = function(player, def, sk, defending, log)
+	local target = {
+		hp = player:GetAttribute("HP"),
+		maxHP = player:GetAttribute("MaxHP"),
+		mp = player:GetAttribute("MP"),
+		maxMP = player:GetAttribute("MaxMP"),
+		def = S.PlayerData.totalDef(player),
+	}
+	local parts, fx = {}, nil
+	for _, r in ipairs(Effects.apply(sk.Effects or {}, { level = 1, atk = def.Atk }, target, rng)) do
+		if r.kind == "damage" then
+			local dmg = defending and BattleCalc.defended(r.amount) or r.amount
+			player:SetAttribute("HP", math.max(0, player:GetAttribute("HP") - dmg))
+			table.insert(parts, ("%sは %d のダメージを受けた！"):format(player.DisplayName, dmg))
+			fx = fx or { kind = "hitPlayer", amount = dmg }
+		elseif r.kind == "addState" or r.kind == "removeState" then
+			local line = S.States.applyResult(player, r, "battle")
+			if line then
+				table.insert(parts, line)
+			end
+		end
+	end
+	local head = (sk.EnemyText or "%sの%s！"):format(def.DisplayName, sk.Name)
+	table.insert(log, { text = head .. (#parts > 0 and (" " .. table.concat(parts, " ")) or ""), fx = fx })
+end
+
 ---------------------------------------------------------------- ターン
 local function onCommand(player, cmd)
 	local bt = battles[player]
 	if not bt or bt.busy or typeof(cmd) ~= "string" or #cmd > 80 then
+		return
+	end
+	-- 知らないコマンドはターンを使わずに無視する
+	if not (cmd == "attack" or cmd == "defend" or cmd == "run" or S.Abilities.parse(cmd)) then
 		return
 	end
 	bt.busy = true
@@ -183,8 +230,12 @@ local function onCommand(player, cmd)
 	local name = player.DisplayName
 	local log: { LogLine } = {}
 	local defending = false
+	-- 眠りなどで動けないときは、行動の代わりにその文章（ターンは進む）
+	local blockedText = S.States.blocked(player)
 
-	if cmd == "attack" then
+	if blockedText then
+		table.insert(log, blockedText)
+	elseif cmd == "attack" then
 		local dmg = BattleCalc.physical(S.PlayerData.totalAtk(player), def.Def, rng)
 		bt.hp -= dmg
 		-- ログの行は文字列か { text, fx }。fx はその行を表示するときにクライアントが出す演出
@@ -282,16 +333,29 @@ local function onCommand(player, cmd)
 			table.insert(log, ("%sの痛恨の一撃！"):format(def.DisplayName))
 			stamp(log, player) -- ダメージを受ける前の数値
 		end
-		local dmg = BattleCalc.physical(def.Atk * power, S.PlayerData.totalDef(player), rng)
-		if defending then
-			dmg = BattleCalc.defended(dmg)
+		local skill = power == 1 and pickEnemySkill(def) or nil
+		if skill then
+			enemySkill(player, def, skill, defending, log)
+			hp = player:GetAttribute("HP")
+		else
+			local dmg = BattleCalc.physical(def.Atk * power, S.PlayerData.totalDef(player), rng)
+			if defending then
+				dmg = BattleCalc.defended(dmg)
+			end
+			hp = math.max(0, hp - dmg)
+			player:SetAttribute("HP", hp)
+			table.insert(log, {
+				text = ("%sの攻撃！ %sは %d のダメージを受けた！"):format(def.DisplayName, name, dmg),
+				fx = { kind = "hitPlayer", amount = dmg, heavy = power > 1 },
+			})
 		end
-		hp = math.max(0, hp - dmg)
-		player:SetAttribute("HP", hp)
-		table.insert(log, {
-			text = ("%sの攻撃！ %sは %d のダメージを受けた！"):format(def.DisplayName, name, dmg),
-			fx = { kind = "hitPlayer", amount = dmg, heavy = power > 1 },
-		})
+	end
+
+	-- ターンの終わり：毒などのダメージと、時間で治る状態
+	if hp > 0 then
+		S.States.endTurn(player, log)
+		hp = player:GetAttribute("HP")
+		stamp(log, player)
 	end
 
 	if hp <= 0 then

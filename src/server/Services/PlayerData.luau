@@ -52,6 +52,7 @@ function PlayerData.setup(player)
 	player:SetAttribute("EquipDef", 0)
 	inventories[player] = {}
 	PlayerData.syncInventory(player)
+	S.States.clear(player)
 	player:SetAttribute("QuestIndex", 1) -- いま取り組んでいるクエスト（#Quests+1 なら全部完了）
 	player:SetAttribute("QuestState", "none") -- none: 未受注 / active: 進行中 / ready: 報告待ち
 	player:SetAttribute("QuestCount", 0)
@@ -158,7 +159,11 @@ function PlayerData.recalc(player)
 	end
 	local _, weapon = DB.find(player:GetAttribute("Weapon") or "")
 	local _, armor = DB.find(player:GetAttribute("Armor") or "")
-	local bonus = Traits.sum({ weapon, armor })
+	local defs = { weapon, armor }
+	for _, d in ipairs(S.States and S.States.defs(player) or {}) do
+		table.insert(defs, d) -- 状態の特徴（能力の増減）
+	end
+	local bonus = Traits.sum(defs)
 	player:SetAttribute("Atk", base.Atk)
 	player:SetAttribute("Def", base.Def)
 	player:SetAttribute("EquipAtk", bonus.Atk)
@@ -256,6 +261,7 @@ function PlayerData.apply(player, data)
 	-- 持ち物と装備。能力値はレベルと装備から計算しなおす（保存しない）
 	inventories[player] = d.Inventory
 	PlayerData.syncInventory(player)
+	S.States.clear(player) -- 状態はセーブしない（読み込むと治っている）
 	player:SetAttribute("Weapon", d.Weapon)
 	player:SetAttribute("Armor", d.Armor)
 	PlayerData.recalc(player)

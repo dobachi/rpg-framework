@@ -9,6 +9,7 @@ local ORDER = {
 	"SaveService",
 	"GameState", -- フラグ・変数・セルフフラグ
 	"PlayerData",
+	"States", -- 状態（毒・眠りなど）
 	"Abilities", -- 技と道具を使う（戦闘・フィールド）
 	"Enemies",
 	"Battle",

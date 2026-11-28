@@ -58,6 +58,54 @@ end
 function actions.saveRaw(player, data)
 	return S.SaveService.Save(player.UserId, data)
 end
+-- 状態の検証用のデータ（毒・眠り・弱り・毒の牙・毒消し）を一時的に足す／消す。arg = { on, enemy }
+-- 敵 arg.enemy は、足している間だけ毒の牙を必ず使う
+local savedSkills = nil
+function actions.testStates(_, arg)
+	local db = S.PlayerData.db
+	local enemyDefs = require(game:GetService("ReplicatedStorage").RPG.Data.Enemies)
+	local enemy = enemyDefs[arg.enemy]
+	if arg.on then
+		db.states.TestPoison = { Name = "テスト毒", TurnDamageRate = 0.1 }
+		db.states.TestSleep = { Name = "テスト眠り", CannotAct = true, Turns = { 1, 1 } }
+		db.states.TestNap = { Name = "テスト仮眠", CannotAct = true, Turns = { 9, 9 }, RemoveAtBattleEnd = true }
+		db.states.TestWeak = { Name = "テスト弱り", Traits = { { Param = "Atk", Value = -5 } } }
+		db.skills.TestBite = {
+			Name = "テストの牙",
+			Target = "enemy",
+			Effects = { { Damage = "physical", Rate = 1 }, { AddState = "TestPoison" } },
+		}
+		db.items.TestAntidote =
+			{ Name = "テスト毒消し", Occasion = "always", Effects = { { RemoveState = "TestPoison" } } }
+		if enemy then
+			savedSkills = enemy.Skills
+			enemy.Skills = { { Skill = "TestBite", Rate = 1 } }
+		end
+	else
+		for _, id in ipairs({ "TestPoison", "TestSleep", "TestNap", "TestWeak" }) do
+			db.states[id] = nil
+		end
+		db.skills.TestBite = nil
+		db.items.TestAntidote = nil
+		if enemy then
+			enemy.Skills = savedSkills
+		end
+	end
+end
+-- 敵の能力値を一時的に変える（検証の実行環境とゲームでは表が別なので、ここで変える）。前の値を返す
+function actions.setEnemyStat(_, arg)
+	local enemyDefs = require(game:GetService("ReplicatedStorage").RPG.Data.Enemies)
+	local def = enemyDefs[arg.enemy]
+	local old = def[arg.key]
+	def[arg.key] = arg.value
+	return old
+end
+function actions.hasState(player, id)
+	return S.States.has(player, id)
+end
+function actions.addState(player, id)
+	return S.States.add(player, id)
+end
 function actions.flag(player, name)
 	return S.GameState.flag(player, name)
 end

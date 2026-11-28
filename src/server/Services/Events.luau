@@ -217,6 +217,7 @@ local function makeCtx(player, eventId, def): Interpreter.Ctx
 			end
 		end,
 		heal = function()
+			S.States.clear(player) -- 全回復は状態も治す（宿屋など）
 			player:SetAttribute("HP", player:GetAttribute("MaxHP"))
 			player:SetAttribute("MP", player:GetAttribute("MaxMP"))
 		end,

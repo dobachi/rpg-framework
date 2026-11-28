@@ -35,16 +35,33 @@ function Hud.inventory()
 	return (ok and typeof(inv) == "table") and inv or {}
 end
 
+-- かかっている状態の名前（「　毒」など。無ければ ""）
+function Hud.stateText()
+	local ok, names = pcall(function()
+		return HttpService:JSONDecode(player:GetAttribute("States") or "{}")
+	end)
+	if not ok or typeof(names) ~= "table" then
+		return ""
+	end
+	local list = {}
+	for _, n in pairs(names) do
+		table.insert(list, tostring(n))
+	end
+	table.sort(list)
+	return #list > 0 and ("　" .. table.concat(list, "・")) or ""
+end
+
 function Hud.refresh()
 	if player:GetAttribute("Level") == nil or not parts.title then
 		return
 	end
 	local a = Hud.value
 	-- エンディングを見たら名前に ★
-	local title = ("%s%s   Lv %d"):format(
+	local title = ("%s%s   Lv %d%s"):format(
 		player:GetAttribute("Cleared") and "★ " or "",
 		player.DisplayName,
-		a("Level")
+		a("Level"),
+		Hud.stateText()
 	)
 	parts.title.Text = title
 	parts.hpText.Text = ("HP %d/%d"):format(a("HP"), a("MaxHP"))

@@ -107,8 +107,18 @@ local function stand(m, x, lookX)
 	end
 end
 
--- 仲間の姿（いまは村人と同じ形。色は Data/Actors の Look = { Shirt, Pants, Skin }）
+-- 仲間の姿: フィールドについてきている姿（workspace.Followers.<自分>.<Id>）の写し。
+-- 無ければ村人と同じ形（色は Data/Actors の Look = { Shirt, Pants, Skin }）
 local function memberFigure(memberId)
+	local folder = workspace:FindFirstChild("Followers")
+	local mine = folder and folder:FindFirstChild(player.Name)
+	local follower = mine and mine:FindFirstChild(memberId)
+	if follower then
+		local c = copy(follower)
+		if c then
+			return c
+		end
+	end
 	local def = DB.actors[memberId] or {}
 	local look = def.Look or {}
 	local holder = Instance.new("Folder")

@@ -103,8 +103,9 @@ function Battle.finish(player, result, log: { LogLine })
 			S.Party.reviveAll(player) -- 全員を教会で強制的に生き返らせる（全回復）
 			local char = player.Character
 			if char then
-				char:PivotTo(S.Areas.respawnCFrame(player)) -- 最後に決めた場所（宿屋など）か、スポーン地点
+				char:PivotTo(S.Areas.respawnCFrame(player)) -- 最後に寄った教会の前
 			end
+			S.Followers.snap(player) -- 仲間も後ろへ
 			S.PlayerData.setFrozen(player, false)
 			player:SetAttribute("Downed", false)
 		end)

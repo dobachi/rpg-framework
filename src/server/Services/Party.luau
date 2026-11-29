@@ -126,6 +126,9 @@ function Party.sync(player)
 		})
 	end
 	player:SetAttribute("Party", HttpService:JSONEncode(out))
+	if S.Followers then
+		S.Followers.refresh(player) -- フィールドの姿を顔ぶれに合わせる
+	end
 end
 
 -- 仲間に加える。加えられなければ false と理由（"unknown" / "already" / "full"）。

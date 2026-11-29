@@ -3,6 +3,8 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 
+local S = require(script.Parent)
+
 local RPG = ReplicatedStorage:WaitForChild("RPG")
 local Config = require(RPG:WaitForChild("Config"))
 local AreaCalc = require(RPG:WaitForChild("Lib"):WaitForChild("AreaCalc"))
@@ -30,6 +32,9 @@ function Areas.warp(player, target)
 	task.wait(FADE)
 	char:PivotTo(CFrame.new(pos))
 	Areas.update(player)
+	if S.Followers then
+		S.Followers.snap(player) -- 仲間も後ろへ
+	end
 	task.wait(0.1)
 	player:SetAttribute("Warping", false)
 	return true

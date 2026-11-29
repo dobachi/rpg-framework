@@ -10,6 +10,7 @@ local ORDER = {
 	"GameState", -- フラグ・変数・セルフフラグ
 	"PlayerData",
 	"Party", -- 仲間（顔ぶれ・加える・外す。docs/PARTY.md）
+	"Followers", -- 仲間の姿をフィールドに出し、主人公の後ろをついて歩かせる
 	"Areas", -- 地域（名前・移動・全滅したときに戻る場所）
 	"States", -- 状態（毒・眠りなど）
 	"Abilities", -- 技と道具を使う（戦闘・フィールド）

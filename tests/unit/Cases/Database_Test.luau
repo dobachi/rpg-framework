@@ -39,4 +39,19 @@ return function(t)
 		expect.truthy(Database.usableIn({}, "field"))
 		expect.falsy(Database.usableIn({ Occasion = "never" }, "battle"))
 	end)
+
+	t.test("menu entries hide unusable and put pressable first", function()
+		local list = Database.menuEntries({
+			{ id = "A", def = { Occasion = "battle" }, ok = false },
+			{ id = "B", def = { Occasion = "field" }, ok = true },
+			{ id = "C", def = {}, ok = true },
+			{ id = "D", def = { Occasion = "always" }, ok = true },
+			{ id = "E", def = { Occasion = "never" }, ok = true },
+		}, "battle")
+		local ids = {}
+		for _, e in ipairs(list) do
+			table.insert(ids, e.id)
+		end
+		expect.equal(table.concat(ids, ","), "C,D,A")
+	end)
 end

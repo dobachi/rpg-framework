@@ -162,6 +162,20 @@ function actions.waitBattleReady(timeout)
 	return UI.BattleScreen.isReady()
 end
 
+-- 戦闘のメッセージを先に進める（画面を押したのと同じ）・進めた回数
+function actions.skip()
+	UI.BattleScreen.skip()
+	return true
+end
+function actions.skipCount()
+	return UI.BattleScreen.skipCount()
+end
+-- HP のバーの色の名前（ok / low / zero）
+function actions.hpColors()
+	task.wait(0.3)
+	return UI.Hud.hpBarColors()
+end
+
 -- 戦闘のカメラの様子（カメラの種類・敵の方を向いているか・ぼかし）
 function actions.battleView()
 	return UI.BattleCamera.state()

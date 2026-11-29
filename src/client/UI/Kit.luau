@@ -58,10 +58,15 @@ function Kit.bar(color, props, parent)
 	Kit.make("UICorner", { CornerRadius = UDim.new(0, 4) }, bg)
 	local fill = Kit.make("Frame", { BackgroundColor3 = color, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1) }, bg)
 	Kit.make("UICorner", { CornerRadius = UDim.new(0, 4) }, fill)
-	return function(ratio)
+	-- 長さ（0〜1）を変える。color を渡すと色も変える（HP が減ったときの黄・赤など）
+	return function(ratio, newColor)
 		ratio = math.clamp(ratio, 0, 1)
 		TweenService:Create(fill, TweenInfo.new(0.25), { Size = UDim2.fromScale(ratio, 1) }):Play()
-	end
+		if newColor then
+			fill.BackgroundColor3 = newColor
+		end
+	end,
+		fill
 end
 
 -- Roblox のチャット欄を出す／隠す（戦闘中やエンディング中は隠す）

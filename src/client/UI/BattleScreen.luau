@@ -36,6 +36,8 @@ local enemyName, setEnemyHP, enemyStroke, msgText, blackout, flashPanel
 local runBtn, subList, subTitle
 local busy = true
 local enemyMaxHP = 1
+local skipLine = false -- 押されたら、いま表示している行の待ちを切り上げる
+local skipCount = 0 -- 切り上げた回数（検証用）
 local currentBattleIsBoss = false
 local currentEnemyModel = nil -- 戦っている相手のモデル（ボスの演出で映す）
 
@@ -107,7 +109,8 @@ local function addCommand(order, label, cmd)
 	return b
 end
 
--- 呪文・道具の一覧を出す（コマンド欄の代わりに）。使えないものは薄く出して押せない
+-- 呪文・道具の一覧を出す（コマンド欄の代わりに）。戦闘で使えないもの（フィールド専用）は出さない。
+-- MP が足りない呪文は薄く出して押せず、下に並べる
 openSubMenu = function(kind)
 	if busy then
 		return
@@ -125,25 +128,25 @@ openSubMenu = function(kind)
 		for _, id in ipairs(Stats.skillsAt(DB.actor, U.Hud.value("Level"))) do
 			local def = DB.skills[id]
 			if def then
-				local ok = Database.usableIn(def, "battle") and mp >= (def.MpCost or 0)
-				table.insert(entries, { id = id, label = ("%s　MP%d"):format(def.Name, def.MpCost or 0), ok = ok })
+				local ok = mp >= (def.MpCost or 0)
+				local label = ("%s　MP%d"):format(def.Name, def.MpCost or 0)
+				table.insert(entries, { id = id, def = def, label = label, ok = ok })
 			end
 		end
+		entries = Database.menuEntries(entries, "battle")
 	else
 		subTitle.Text = "道具"
 		local inv = U.Hud.inventory()
 		for id, def in pairs(DB.items) do
 			local n = inv[id] or 0
 			if n > 0 then
-				table.insert(
-					entries,
-					{ id = id, label = ("%s ×%d"):format(def.Name, n), ok = Database.usableIn(def, "battle") }
-				)
+				table.insert(entries, { id = id, def = def, label = ("%s ×%d"):format(def.Name, n), ok = true })
 			end
 		end
 		table.sort(entries, function(a, b)
 			return a.id < b.id
 		end)
+		entries = Database.menuEntries(entries, "battle")
 	end
 	if #entries == 0 then
 		table.insert(
@@ -362,8 +365,29 @@ local function pushLines(newLines)
 		if isTable then
 			playFx(l.fx)
 		end
-		task.wait(Config.MessageDelay)
+		-- 次の行まで待つ。押されたら切り上げる（演出が見えるよう少しだけ待つ）
+		skipLine = false
+		local t = 0
+		while t < Config.MessageDelay do
+			if skipLine then
+				skipLine = false
+				skipCount += 1
+				task.wait(0.12)
+				break
+			end
+			t += task.wait()
+		end
 	end
+end
+
+-- メッセージを先に進める（画面を押した・キーを押したとき。検証係からも使う）
+function BattleScreen.skip()
+	if BattleScreen.frame.Visible then
+		skipLine = true
+	end
+end
+function BattleScreen.skipCount()
+	return skipCount
 end
 
 -- サーバーからのイベントは順番に処理する（メッセージが追い越さないように）
@@ -427,6 +451,27 @@ function BattleScreen.init()
 		gui
 	)
 	BattleScreen.frame = battle
+	-- 窓の無い所（主人公と敵が映る所）を押すと、メッセージが先に進む。窓より奥に置く
+	local skipArea = Kit.make("TextButton", {
+		Name = "SkipArea",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		Text = "",
+		AutoButtonColor = false,
+		ZIndex = 0,
+	}, battle)
+	skipArea.Activated:Connect(function()
+		BattleScreen.skip()
+	end)
+	game:GetService("UserInputService").InputBegan:Connect(function(input, processed)
+		if processed then
+			return
+		end
+		local k = input.KeyCode
+		if k == Enum.KeyCode.Space or k == Enum.KeyCode.Return or k == Enum.KeyCode.ButtonA then
+			BattleScreen.skip()
+		end
+	end)
 	-- 全滅したときに画面を真っ暗にする板（いちばん手前）
 	blackout = Kit.make("Frame", {
 		Name = "Blackout",
@@ -481,6 +526,17 @@ function BattleScreen.init()
 		Text = "",
 	}, msgWin)
 	BattleScreen.messageText = msgText
+	-- メッセージの窓を押しても先に進む
+	local msgTap = Kit.make("TextButton", {
+		Name = "Tap",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		Text = "",
+		AutoButtonColor = false,
+	}, msgWin)
+	msgTap.Activated:Connect(function()
+		BattleScreen.skip()
+	end)
 
 	-- コマンドウィンドウ（右下）
 	local cmdWin = Kit.window(
@@ -565,7 +621,7 @@ function BattleScreen.init()
 				else
 					U.BattleCamera.start(info.model)
 				end
-			end)
+			end, info.boss == true)
 			pushLines({ info.boss and (info.name .. "が立ちはだかった！") or (info.name .. "が現れた！") })
 			setCommandsEnabled(true)
 		end)

@@ -17,16 +17,33 @@ local target = nil -- カメラが見ている点（敵）
 local actorPoint = nil -- 主人公の位置
 local extents = nil -- 二人の高さと位置（検証用）
 
--- 切り替わりの演出。幕が閉じきったところで onCovered を呼び（幕の裏で画面を切り替える）、幕を開けて戻る（約 1 秒）
-function BattleCamera.transition(onCovered)
-	U.Screen.countFx("encounter")
+-- 切り替わりの演出。幕が閉じきったところで onCovered を呼び（幕の裏で画面を切り替える）、幕を開けて戻る（約 1 秒）。
+-- ボス戦（boss = true）は、赤く 2 回光り、カメラが揺れてから、ゆっくり幕が閉じる（約 1.8 秒）
+function BattleCamera.transition(onCovered, boss)
+	U.Screen.countFx(boss and "encounterBoss" or "encounter")
 	flash.Visible = true
-	flash.BackgroundTransparency = 0.1
-	TweenService:Create(flash, TweenInfo.new(0.25), { BackgroundTransparency = 1 }):Play()
-	task.wait(0.12)
+	if boss then
+		flash.BackgroundColor3 = Color3.fromRGB(200, 20, 20)
+		local cam = workspace.CurrentCamera
+		for _ = 1, 2 do
+			flash.BackgroundTransparency = 0.25
+			TweenService:Create(flash, TweenInfo.new(0.22), { BackgroundTransparency = 1 }):Play()
+			for _ = 1, 4 do
+				-- カメラを小さく揺らす（フィールドのカメラ。Custom のままなので次の描画で元に戻る）
+				cam.CFrame *= CFrame.new(math.random(-10, 10) / 40, math.random(-10, 10) / 40, 0)
+				task.wait(0.05)
+			end
+			task.wait(0.06)
+		end
+	else
+		flash.BackgroundColor3 = Color3.new(1, 1, 1)
+		flash.BackgroundTransparency = 0.1
+		TweenService:Create(flash, TweenInfo.new(0.25), { BackgroundTransparency = 1 }):Play()
+		task.wait(0.12)
+	end
 	topBar.Visible, bottomBar.Visible = true, true
 	local closed = UDim2.new(1, 600, 0.5, 300)
-	local info = TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	local info = TweenInfo.new(boss and 0.5 or 0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 	TweenService:Create(topBar, info, { Size = closed }):Play()
 	local t = TweenService:Create(bottomBar, info, { Size = closed })
 	t:Play()

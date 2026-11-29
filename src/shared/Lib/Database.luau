@@ -75,4 +75,26 @@ function Database.usableIn(def: any, place: string): boolean
 	return o == "always" or o == place
 end
 
+-- 一覧に出すもの: その場面で使えないもの（例: 戦闘でフィールド専用）は外し、押せるもの（ok）を上に並べる。
+-- 押せるもの・押せないものの中では、元の順番のまま。entries は { def, ok, ... } の配列
+function Database.menuEntries(entries: { any }, place: string): { any }
+	local out = {}
+	for i, e in ipairs(entries) do
+		if Database.usableIn(e.def, place) then
+			table.insert(out, { e = e, i = i })
+		end
+	end
+	table.sort(out, function(a, b)
+		if (a.e.ok == true) ~= (b.e.ok == true) then
+			return a.e.ok == true
+		end
+		return a.i < b.i
+	end)
+	local list = {}
+	for _, x in ipairs(out) do
+		table.insert(list, x.e)
+	end
+	return list
+end
+
 return Database

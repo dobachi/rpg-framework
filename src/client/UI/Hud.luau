@@ -67,7 +67,9 @@ function Hud.refresh()
 	parts.hpText.Text = ("HP %d/%d"):format(a("HP"), a("MaxHP"))
 	parts.mpText.Text = ("MP %d/%d"):format(a("MP"), a("MaxMP"))
 	parts.expText.Text = ("EXP %d/%d"):format(a("Exp"), a("NextExp"))
-	parts.setHP(a("HP") / math.max(1, a("MaxHP")))
+	local hpRatio = a("HP") / math.max(1, a("MaxHP"))
+	local hpColor = Hud.hpColor(hpRatio)
+	parts.setHP(hpRatio, hpColor)
 	parts.setMP(a("MP") / math.max(1, a("MaxMP")))
 	parts.setEXP(a("Exp") / math.max(1, a("NextExp")))
 	parts.invText.Text = ("%dG   攻%d 防%d"):format(a("Gold"), a("Atk") + a("EquipAtk"), a("Def") + a("EquipDef"))
@@ -75,10 +77,38 @@ function Hud.refresh()
 	parts.barTitle.Text = title
 	parts.barHPText.Text = ("HP %d/%d"):format(a("HP"), a("MaxHP"))
 	parts.barMPText.Text = ("MP %d/%d"):format(a("MP"), a("MaxMP"))
-	parts.setBarHP(a("HP") / math.max(1, a("MaxHP")))
+	parts.setBarHP(hpRatio, hpColor)
 	parts.setBarMP(a("MP") / math.max(1, a("MaxMP")))
 	parts.setBarEXP(a("Exp") / math.max(1, a("NextExp")))
 	parts.barGold.Text = ("%dG"):format(a("Gold"))
+end
+
+-- HP のバーの色: ふつうは緑、残りが 1/4 以下で黄、0 で赤（危ないときだけ色で知らせる）
+Hud.HP_COLORS = {
+	ok = Color3.fromRGB(80, 220, 100),
+	low = Color3.fromRGB(240, 200, 50),
+	zero = Color3.fromRGB(230, 60, 60),
+}
+function Hud.hpColor(ratio)
+	if ratio <= 0 then
+		return Hud.HP_COLORS.zero
+	elseif ratio <= 0.25 then
+		return Hud.HP_COLORS.low
+	end
+	return Hud.HP_COLORS.ok
+end
+
+-- いまの HP のバーの色（検証用）: { panel = 戦闘の HUD, strip = フィールドの1行バー }。色の名前（ok/low/zero）で返す
+function Hud.hpBarColors()
+	local function name(c)
+		for k, v in pairs(Hud.HP_COLORS) do
+			if v == c then
+				return k
+			end
+		end
+		return "?"
+	end
+	return { panel = name(parts.hpFill.BackgroundColor3), strip = name(parts.barHPFill.BackgroundColor3) }
 end
 
 -- 戦闘中に表示する数値を決める（nil で属性の値に戻す）
@@ -104,7 +134,7 @@ function Hud.init()
 	Hud.panel = panel
 	parts.title = text({ Size = UDim2.new(1, 0, 0, 24), Text = "" }, panel)
 	parts.hpText = text({ Size = UDim2.new(1, 0, 0, 20), Position = UDim2.fromOffset(0, 28), TextSize = 18 }, panel)
-	parts.setHP = bar(
+	parts.setHP, parts.hpFill = bar(
 		Color3.fromRGB(80, 220, 100),
 		{ Size = UDim2.new(0.55, 0, 0, 10), Position = UDim2.new(0.45, 0, 0, 34) },
 		panel
@@ -157,7 +187,8 @@ function Hud.init()
 	end
 	parts.barTitle = barText(1, 176)
 	parts.barHPText = barText(2, 76)
-	parts.setBarHP = bar(Color3.fromRGB(80, 220, 100), { LayoutOrder = 3, Size = UDim2.fromOffset(60, 8) }, strip)
+	parts.setBarHP, parts.barHPFill =
+		bar(Color3.fromRGB(80, 220, 100), { LayoutOrder = 3, Size = UDim2.fromOffset(60, 8) }, strip)
 	parts.barMPText = barText(4, 68)
 	parts.setBarMP = bar(Color3.fromRGB(80, 150, 255), { LayoutOrder = 5, Size = UDim2.fromOffset(44, 8) }, strip)
 	barText(6, 30, { Text = "EXP" })

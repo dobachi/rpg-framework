@@ -70,8 +70,7 @@ local function stateFor(player, eventId): Conditions.State
 			return S.Party.has(player, id)
 		end,
 		full = function()
-			return player:GetAttribute("HP") >= player:GetAttribute("MaxHP")
-				and player:GetAttribute("MP") >= player:GetAttribute("MaxMP")
+			return S.Party.allFull(player) -- 主人公と仲間が満タン
 		end,
 	}
 end
@@ -221,8 +220,7 @@ local function makeCtx(player, eventId, def): Interpreter.Ctx
 		end,
 		heal = function()
 			S.States.clear(player) -- 全回復は状態も治す（宿屋など）
-			player:SetAttribute("HP", player:GetAttribute("MaxHP"))
-			player:SetAttribute("MP", player:GetAttribute("MaxMP"))
+			S.Party.healAll(player) -- 主人公と仲間
 		end,
 		startQuest = function(id)
 			local q = S.Quests.start(player, id)

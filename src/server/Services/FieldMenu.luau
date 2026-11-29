@@ -21,7 +21,9 @@ function FieldMenu.canUse(player)
 		and not player:GetAttribute("Downed")
 end
 
--- 頼み: { action = "use", cmd = "item:Id" / "skill:Id" } / { action = "equip", slot = "Weapon" / "Armor", id = "Id" か "" }
+-- 頼み: { action = "use", cmd = "item:Id" / "skill:Id", user = 使う人, target = 相手 }
+--       { action = "equip", slot = "Weapon" / "Armor", id = "Id" か "", who = 装備する人 }
+-- user・target・who は主人公か仲間の Id（省くと主人公）
 -- 返り値: { ok = true/false, text = 結果の文 }
 function FieldMenu.handle(player, req)
 	if typeof(req) ~= "table" then
@@ -39,13 +41,30 @@ function FieldMenu.handle(player, req)
 		if not kind then
 			return { ok = false, text = "" }
 		end
-		local out = S.Abilities.use(player, kind :: string, id :: string, "field", nil)
+		for _, k in ipairs({ "user", "target" }) do
+			if req[k] ~= nil and (typeof(req[k]) ~= "string" or #req[k] > 64) then
+				return { ok = false, text = "" }
+			end
+		end
+		local out = S.Abilities.use(player, kind :: string, id :: string, "field", nil, {
+			user = req.user,
+			target = req.target,
+		})
 		return { ok = out.ok, text = out.ok and out.text or out.message }
 	elseif req.action == "equip" then
 		if (req.slot ~= "Weapon" and req.slot ~= "Armor") or typeof(req.id) ~= "string" or #req.id > 64 then
 			return { ok = false, text = "" }
 		end
-		if not S.PlayerData.equip(player, req.slot, req.id) then
+		if req.who ~= nil and (typeof(req.who) ~= "string" or #req.who > 64) then
+			return { ok = false, text = "" }
+		end
+		local done
+		if req.who == nil or req.who == S.PlayerData.db.leader then
+			done = S.PlayerData.equip(player, req.slot, req.id)
+		else
+			done = S.Party.equip(player, req.who, req.slot, req.id)
+		end
+		if not done then
 			return { ok = false, text = "それは装備できない。" }
 		end
 		if req.id == "" then

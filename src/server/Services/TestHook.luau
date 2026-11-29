@@ -66,6 +66,25 @@ end
 function actions.removeMember(player, id)
 	return S.Party.remove(player, id)
 end
+-- 仲間の HP を決める（arg = { id, hp }）・様子（{ HP, MaxHP, MP, MaxMP, Weapon, Armor }）
+function actions.setMemberHP(player, arg)
+	local u = S.Party.unit(player, arg.id)
+	if u then
+		u.setHP(arg.hp)
+	end
+end
+function actions.member(player, id)
+	local u = S.Party.unit(player, id)
+	local m = S.Party.find(player, id)
+	if not u or not m then
+		return nil
+	end
+	return { HP = u.hp(), MaxHP = u.maxHP(), MP = u.mp(), MaxMP = u.maxMP(), Weapon = m.Weapon, Armor = m.Armor }
+end
+-- 持ち物を減らす（売る・使うのと同じ道筋。装備が足りなくなったら外れる）。arg = { id, n }
+function actions.removeItem(player, arg)
+	return S.PlayerData.removeItem(player, arg.id, arg.n or 1)
+end
 function actions.setPartyMax(_, n)
 	local Config = require(game:GetService("ReplicatedStorage").RPG.Config)
 	local old = Config.PartyMax

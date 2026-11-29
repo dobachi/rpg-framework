@@ -14,7 +14,7 @@
 --   { GiveItem = "Id", Count = 1 }              道具・武器・防具を渡す
 --   { TakeItem = "Id", Count = 1 }              もらう（足りなければもらわずに Result = 0）
 --   { GiveExp = 30 }                            経験値を渡す
---   { Heal = true }                             HP・MP を全回復
+--   { Heal = true }                             主人公と仲間の HP・MP を全回復
 --   { StartQuest = "Id" } / { CompleteQuest = "Id" }  クエストの受注／報告（報酬を渡す）
 --   { OpenShop = "Id" }                         お店の画面を開く
 --   { Common = "Id" }                           コモンイベントを呼ぶ

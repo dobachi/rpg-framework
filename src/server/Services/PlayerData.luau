@@ -393,6 +393,7 @@ function PlayerData.init()
 							p:SetAttribute(s, math.min(max, cur + math.max(1, math.floor(max * Config.RegenRate))))
 						end
 					end
+					S.Party.regen(p, Config.RegenRate) -- 仲間も回復する
 				end
 			end
 		end

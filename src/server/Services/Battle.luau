@@ -98,8 +98,7 @@ function Battle.finish(player, result, log: { LogLine })
 				return
 			end
 			S.States.clear(player) -- 復活したら状態も治る
-			player:SetAttribute("HP", player:GetAttribute("MaxHP"))
-			player:SetAttribute("MP", player:GetAttribute("MaxMP"))
+			S.Party.healAll(player) -- 主人公と仲間
 			local char = player.Character
 			if char then
 				char:PivotTo(S.Areas.respawnCFrame(player)) -- 最後に決めた場所（宿屋など）か、スポーン地点

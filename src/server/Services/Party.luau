@@ -152,6 +152,136 @@ function Party.levelUp(player, id)
 	return nil
 end
 
+-- 主人公か仲間一人を、同じ形で扱うための窓口（道具・呪文を使う・使われるとき）。
+-- id が nil か主人公の Id なら主人公。仲間にいなければ nil
+--   { id, name, isLeader, hp(), maxHP(), mp(), maxMP(), setHP(v), setMP(v), level(), atk(), def(), skills() }
+function Party.unit(player, id)
+	if id == nil or id == DB.leader then
+		local a = function(k)
+			return player:GetAttribute(k) or 0
+		end
+		return {
+			id = DB.leader,
+			name = player.DisplayName,
+			isLeader = true,
+			hp = function()
+				return a("HP")
+			end,
+			maxHP = function()
+				return a("MaxHP")
+			end,
+			mp = function()
+				return a("MP")
+			end,
+			maxMP = function()
+				return a("MaxMP")
+			end,
+			setHP = function(v)
+				player:SetAttribute("HP", math.clamp(v, 0, a("MaxHP")))
+			end,
+			setMP = function(v)
+				player:SetAttribute("MP", math.clamp(v, 0, a("MaxMP")))
+			end,
+			level = function()
+				return a("Level")
+			end,
+			atk = function()
+				return S.PlayerData.totalAtk(player)
+			end,
+			def = function()
+				return S.PlayerData.totalDef(player)
+			end,
+			skills = function()
+				return S.PlayerData.skills(player)
+			end,
+		}
+	end
+	local m = Party.find(player, id)
+	if not m then
+		return nil
+	end
+	local def = DB.actors[m.Id]
+	local function st()
+		return Party.stats(m)
+	end
+	return {
+		id = m.Id,
+		name = def.Name or m.Id,
+		isLeader = false,
+		hp = function()
+			return m.HP or st().MaxHP
+		end,
+		maxHP = function()
+			return st().MaxHP
+		end,
+		mp = function()
+			return m.MP or st().MaxMP
+		end,
+		maxMP = function()
+			return st().MaxMP
+		end,
+		setHP = function(v)
+			m.HP = math.clamp(v, 0, st().MaxHP)
+			Party.sync(player)
+		end,
+		setMP = function(v)
+			m.MP = math.clamp(v, 0, st().MaxMP)
+			Party.sync(player)
+		end,
+		level = function()
+			return m.Level
+		end,
+		atk = function()
+			return st().Atk
+		end,
+		def = function()
+			return st().Def
+		end,
+		skills = function()
+			return Stats.skillsAt(def, m.Level)
+		end,
+	}
+end
+
+-- 仲間の装備を替える（"" で外す）。持ち物はパーティで一つなので、ほかの人が付けている分は使えない
+function Party.equip(player, id, slot, itemId)
+	local m = Party.find(player, id)
+	if not m or (slot ~= "Weapon" and slot ~= "Armor") then
+		return false
+	end
+	if itemId ~= "" then
+		if DB.find(itemId) ~= string.lower(slot) then
+			return false
+		end
+		local others = Party.equippedCount(player, itemId) - (m[slot] == itemId and 1 or 0)
+		if S.PlayerData.itemCount(player, itemId) <= others then
+			return false
+		end
+	end
+	m[slot] = itemId
+	Party.sync(player)
+	return true
+end
+
+-- 戦闘の外の自然回復（仲間の分。主人公は PlayerData）
+function Party.regen(player, rate)
+	local list = Party.list(player)
+	if #list == 0 then
+		return
+	end
+	for _, m in ipairs(list) do
+		local st = Party.stats(m)
+		local hp, mp = m.HP or st.MaxHP, m.MP or st.MaxMP
+		if hp < st.MaxHP then
+			m.HP = math.min(st.MaxHP, hp + math.max(1, math.floor(st.MaxHP * rate)))
+		end
+		if mp < st.MaxMP then
+			m.MP = math.min(st.MaxMP, mp + math.max(1, math.floor(st.MaxMP * rate)))
+		end
+	end
+	Party.sync(player)
+end
+
 -- 仲間を探す（いなければ nil）
 function Party.find(player, id)
 	for _, m in ipairs(Party.list(player)) do
@@ -183,6 +313,23 @@ function Party.toggleBoost(player, id)
 	m.HP, m.MP = nil, nil -- 満タンにする
 	Party.sync(player)
 	return m.Boost
+end
+
+-- 主人公と仲間の HP・MP がみな満タンか（宿屋の「疲れていなければ無料」など。条件 Full）
+function Party.allFull(player)
+	if
+		player:GetAttribute("HP") < player:GetAttribute("MaxHP")
+		or player:GetAttribute("MP") < player:GetAttribute("MaxMP")
+	then
+		return false
+	end
+	for _, m in ipairs(Party.list(player)) do
+		local st = Party.stats(m)
+		if (m.HP or st.MaxHP) < st.MaxHP or (m.MP or st.MaxMP) < st.MaxMP then
+			return false
+		end
+	end
+	return true
 end
 
 -- 主人公と仲間の HP・MP を満タンにする（宿屋・イベントの Heal・デバッグの全回復）

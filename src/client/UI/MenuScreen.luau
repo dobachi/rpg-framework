@@ -1,5 +1,7 @@
 -- フィールドのメニュー：道具（使う）・呪文（回復）・装備（替える）・強さ。
--- 右上の「メニュー」ボタンか M キーで開く。戦闘・会話・エンディングが始まったら閉じる
+-- 右上の「メニュー」ボタンか M キーで開く。戦闘・会話・エンディングが始まったら閉じる。
+-- 仲間がいるときは、呪文は「唱える人」、道具と回復の呪文は「使う相手」、装備は「だれの装備か」を選ぶ（docs/PARTY.md）
+--   ページ: main / item / skill（唱える人）/ skill@Id / target（相手）/ equip（だれの）/ equip@Id / equip:Weapon@Id / status
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
@@ -20,6 +22,7 @@ MenuScreen.button = nil :: any -- 右上の「メニュー」ボタン
 
 local title, backBtn, list, status
 local page = "main"
+local pending = nil -- 相手を選んで使うもの { cmd, user, back }
 local entries = {} -- いま出ている項目 { id, button }
 
 local TITLES = {
@@ -117,6 +120,95 @@ local function request(req)
 	render()
 end
 
+-- 主人公と仲間（だれを選ぶかの一覧に使う）。
+-- { id, name, level, hp, maxHP, mp, maxMP, atk, def, maxHPBase, weapon, armor, skills }
+local function chars()
+	local a = function(k)
+		return player:GetAttribute(k) or 0
+	end
+	local out = {
+		{
+			id = DB.leader,
+			name = player.DisplayName,
+			level = a("Level"),
+			hp = a("HP"),
+			maxHP = a("MaxHP"),
+			mp = a("MP"),
+			maxMP = a("MaxMP"),
+			Atk = a("Atk") + a("EquipAtk"),
+			Def = a("Def") + a("EquipDef"),
+			MaxHP = a("MaxHP"),
+			MaxMP = a("MaxMP"),
+			weapon = player:GetAttribute("Weapon") or "",
+			armor = player:GetAttribute("Armor") or "",
+			skills = Stats.skillsAt(DB.actor, a("Level")),
+		},
+	}
+	for _, m in ipairs(U.Hud.party()) do
+		local def = DB.actors[m.Id]
+		table.insert(out, {
+			id = m.Id,
+			name = m.Name,
+			level = m.Level,
+			hp = m.HP,
+			maxHP = m.MaxHP,
+			mp = m.MP,
+			maxMP = m.MaxMP,
+			Atk = m.Atk,
+			Def = m.Def,
+			MaxHP = m.MaxHP,
+			MaxMP = m.MaxMP,
+			weapon = m.Weapon or "",
+			armor = m.Armor or "",
+			skills = def and Stats.skillsAt(def, m.Level) or {},
+		})
+	end
+	return out
+end
+
+local function charOf(id)
+	for _, c in ipairs(chars()) do
+		if c.id == id then
+			return c
+		end
+	end
+	return nil
+end
+
+local function hasParty()
+	return #U.Hud.party() > 0
+end
+
+-- 頼むときの「だれ」（主人公なら省く）
+local function whoArg(id)
+	return id ~= DB.leader and id or nil
+end
+
+-- 人の一覧（名前・レベル・HP・MP）。押すと onPick(id)
+local function charList(prefix, onPick)
+	for i, c in ipairs(chars()) do
+		entry(
+			i,
+			prefix .. c.id,
+			("%s　Lv %d　HP %d/%d　MP %d/%d"):format(c.name, c.level, c.hp, c.maxHP, c.mp, c.maxMP),
+			true,
+			function()
+				onPick(c.id)
+			end
+		)
+	end
+end
+
+-- 使う。仲間がいて、敵に向けないものなら、相手を選ぶページへ
+local function useOrPickTarget(def, cmd, user, back)
+	if hasParty() and def.Target ~= "enemy" then
+		pending = { cmd = cmd, user = user, back = back }
+		MenuScreen.open("target")
+	else
+		request({ action = "use", cmd = cmd, user = whoArg(user) })
+	end
+end
+
 local function itemPage()
 	local inv = U.Hud.inventory()
 	local ids = {}
@@ -134,7 +226,7 @@ local function itemPage()
 			("%s ×%d　%s"):format(def.Name, inv[id], def.Desc or ""),
 			Database.usableIn(def, "field"),
 			function()
-				request({ action = "use", cmd = "item:" .. id })
+				useOrPickTarget(def, "item:" .. id, DB.leader, "item")
 			end
 		)
 	end
@@ -143,21 +235,36 @@ local function itemPage()
 	end
 end
 
-local function skillPage()
-	local known = Stats.skillsAt(DB.actor, player:GetAttribute("Level") or 1)
-	local mp = player:GetAttribute("MP") or 0
-	for i, id in ipairs(known) do
-		local def = DB.skills[id]
+-- その人の呪文（MP もその人）
+local function skillPage(id)
+	local c = charOf(id)
+	if not c then
+		MenuScreen.open(hasParty() and "skill" or "main")
+		return
+	end
+	for i, sid in ipairs(c.skills) do
+		local def = DB.skills[sid]
 		if def then
-			local usable = Database.usableIn(def, "field") and def.Target ~= "enemy" and mp >= (def.MpCost or 0)
-			entry(i, id, ("%s　MP%d　%s"):format(def.Name, def.MpCost or 0, def.Desc or ""), usable, function()
-				request({ action = "use", cmd = "skill:" .. id })
+			local usable = Database.usableIn(def, "field") and def.Target ~= "enemy" and c.mp >= (def.MpCost or 0)
+			entry(i, sid, ("%s　MP%d　%s"):format(def.Name, def.MpCost or 0, def.Desc or ""), usable, function()
+				useOrPickTarget(def, "skill:" .. sid, id, "skill@" .. id)
 			end)
 		end
 	end
-	if #known == 0 then
+	if #c.skills == 0 then
 		label(1, "（覚えていない）")
 	end
+end
+
+-- 相手を選んで使う
+local function targetPage()
+	if not pending then
+		MenuScreen.open("main")
+		return
+	end
+	charList("target:", function(id)
+		request({ action = "use", cmd = pending.cmd, user = whoArg(pending.user), target = whoArg(id) })
+	end)
 end
 
 -- 装備の特徴の、その能力の値（無ければ 0）
@@ -171,26 +278,18 @@ local function bonusOf(def, param)
 	return v
 end
 
--- いまの能力の合計（装備・状態の分を含む）
-local function total(param)
-	local a = function(k)
-		return player:GetAttribute(k) or 0
-	end
-	if param == "Atk" then
-		return a("Atk") + a("EquipAtk")
-	elseif param == "Def" then
-		return a("Def") + a("EquipDef")
-	end
-	return a(param)
+-- その人のいまの能力の合計（装備・状態の分を含む）
+local function total(c, param)
+	return c[param] or 0
 end
 
 -- 替えたらどう変わるか（「攻撃 18 → 23（+5）」。上がるは緑・下がるは赤）。変わらなければ「変化なし」
-local function diffText(current, candidate)
+local function diffText(c, current, candidate)
 	local parts = {}
 	for _, param in ipairs(PARAM_ORDER) do
 		local delta = bonusOf(candidate, param) - bonusOf(current, param)
 		if delta ~= 0 or bonusOf(candidate, param) ~= 0 then
-			local now = total(param)
+			local now = total(c, param)
 			local color = delta > 0 and "#7CFC7C" or (delta < 0 and "#FF7C7C" or "#BBBBBB")
 			table.insert(
 				parts,
@@ -225,49 +324,72 @@ local SLOTS = {
 	},
 }
 
--- 装備欄: 武器・防具の欄（絵・名前・強さ）。押すとその種類の候補
-local function equipPage()
+-- 装備欄: その人の武器・防具の欄（絵・名前・強さ）。押すとその種類の候補
+local function equipPage(id)
+	local c = charOf(id)
+	if not c then
+		MenuScreen.open("equip")
+		return
+	end
+	local suffix = id == DB.leader and not hasParty() and "" or ("@" .. id)
 	for i, slot in ipairs(SLOTS) do
-		local id = player:GetAttribute(slot.key) or ""
-		local def = slot.tbl()[id]
+		local eq = slot.key == "Weapon" and c.weapon or c.armor
+		local def = slot.tbl()[eq]
 		local text = def and ("%s　%s\n%s"):format(slot.name, def.Name, def.Desc or "")
 			or ("%s　（なし）"):format(slot.name)
 		entry(i, slot.key, text, true, function()
-			MenuScreen.open("equip:" .. slot.key)
+			MenuScreen.open("equip:" .. slot.key .. suffix)
 		end, { height = 64, look = def and def.Look or false })
 	end
 end
 
--- その種類の候補（持っているもの）と「外す」。替えたらどう変わるかを出す
-local function slotPage(slotKey)
+-- その種類の候補（持っていて、ほかの人が付けていないもの）と「外す」。替えたらどう変わるかを出す
+local function slotPage(slotKey, id)
+	local c = charOf(id)
+	if not c then
+		MenuScreen.open("equip")
+		return
+	end
 	local slot = slotKey == "Weapon" and SLOTS[1] or SLOTS[2]
 	local tbl = slot.tbl()
 	local inv = U.Hud.inventory()
-	local currentId = player:GetAttribute(slot.key) or ""
+	local field = slot.key == "Weapon" and "weapon" or "armor"
+	local currentId = c[field]
 	local current = tbl[currentId]
+	-- ほかの人が付けている数
+	local used = {}
+	for _, o in ipairs(chars()) do
+		if o.id ~= id then
+			for _, eq in ipairs({ o.weapon, o.armor }) do
+				if eq ~= "" then
+					used[eq] = (used[eq] or 0) + 1
+				end
+			end
+		end
+	end
 	local ids = {}
-	for id in pairs(tbl) do
-		if (inv[id] or 0) > 0 then
-			table.insert(ids, id)
+	for itemId in pairs(tbl) do
+		if (inv[itemId] or 0) > (used[itemId] or 0) or itemId == currentId then
+			table.insert(ids, itemId)
 		end
 	end
 	table.sort(ids)
-	for i, id in ipairs(ids) do
-		local def = tbl[id]
-		local isCurrent = id == currentId
+	for i, itemId in ipairs(ids) do
+		local def = tbl[itemId]
+		local isCurrent = itemId == currentId
 		local text = isCurrent and ("%s　（装備中）"):format(def.Name)
-			or ("%s\n%s"):format(def.Name, diffText(current, def))
-		entry(i, id, text, not isCurrent, function()
-			request({ action = "equip", slot = slot.key, id = id })
+			or ("%s\n%s"):format(def.Name, diffText(c, current, def))
+		entry(i, itemId, text, not isCurrent, function()
+			request({ action = "equip", slot = slot.key, id = itemId, who = whoArg(id) })
 		end, { height = 56, look = def.Look, rich = true })
 	end
 	entry(
 		#ids + 1,
 		"Remove" .. slot.key,
-		("%sを外す\n%s"):format(slot.name, diffText(current, nil)),
+		("%sを外す\n%s"):format(slot.name, diffText(c, current, nil)),
 		currentId ~= "",
 		function()
-			request({ action = "equip", slot = slot.key, id = "" })
+			request({ action = "equip", slot = slot.key, id = "", who = whoArg(id) })
 		end,
 		{ height = 56, rich = true, look = false } -- 絵の枠は空（ほかの行と文字の位置をそろえる）
 	)
@@ -328,16 +450,34 @@ render = function()
 		return
 	end
 	clear()
-	title.Text = TITLES[page]
+	-- ページの名前: "skill@Id"・"equip@Id"・"equip:Weapon@Id" は、その人のページ
+	local base, who = page:match("^(.-)@(.+)$")
+	base = base or page
+	who = who or DB.leader
+	local c = charOf(who)
+	title.Text = (TITLES[base] or "") .. ((page:find("@", 1, true) and c) and ("（%s）"):format(c.name) or "")
+	if base == "target" then
+		title.Text = "だれに使う？"
+	end
 	backBtn.Text = page == "main" and "閉じる" or "戻る"
-	if page == "item" then
+	if base == "item" then
 		itemPage()
-	elseif page == "skill" then
-		skillPage()
-	elseif page == "equip" then
-		equipPage()
-	elseif page == "equip:Weapon" or page == "equip:Armor" then
-		slotPage(page:sub(7))
+	elseif base == "skill" and page == "skill" and hasParty() then
+		charList("char:", function(id)
+			MenuScreen.open("skill@" .. id)
+		end)
+	elseif base == "skill" then
+		skillPage(who)
+	elseif base == "target" then
+		targetPage()
+	elseif page == "equip" and hasParty() then
+		charList("char:", function(id)
+			MenuScreen.open("equip@" .. id)
+		end)
+	elseif base == "equip" then
+		equipPage(who)
+	elseif base == "equip:Weapon" or base == "equip:Armor" then
+		slotPage(base:sub(7), who)
 	elseif page == "status" then
 		statusPage()
 	else
@@ -459,10 +599,15 @@ function MenuScreen.init()
 	}, win)
 	Kit.make("UICorner", { CornerRadius = UDim.new(0, 6) }, backBtn)
 	backBtn.Activated:Connect(function()
+		local who = page:match("@(.+)$")
 		if page == "main" then
 			MenuScreen.close()
+		elseif page == "target" then
+			MenuScreen.open(pending and pending.back or "main") -- 道具の一覧か、その人の呪文へ
 		elseif page:sub(1, 6) == "equip:" then
-			MenuScreen.open("equip") -- 候補から装備欄へ戻る
+			MenuScreen.open(who and ("equip@" .. who) or "equip") -- 候補から装備欄へ戻る
+		elseif who then
+			MenuScreen.open(page:match("^(%a+)")) -- その人のページから、人の一覧へ
 		else
 			MenuScreen.open("main")
 		end
@@ -490,7 +635,7 @@ function MenuScreen.init()
 	}, win)
 
 	-- 中身が変わったら描きなおす。戦闘・会話・エンディングが始まったら閉じる
-	for _, attr in ipairs({ "Inventory", "MP", "HP", "Level", "Weapon", "Armor", "Gold" }) do
+	for _, attr in ipairs({ "Inventory", "MP", "HP", "Level", "Weapon", "Armor", "Gold", "Party" }) do
 		player:GetAttributeChangedSignal(attr):Connect(render)
 	end
 	for _, attr in ipairs({ "InBattle", "InEvent", "InEnding" }) do

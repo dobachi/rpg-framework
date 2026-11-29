@@ -51,7 +51,7 @@ Events.Sign = {                       -- キー（Sign）がイベントの Id�
 | `{ Gold = 100 }` | お金が 100 以上 |
 | `{ Level = 5 }` | レベルが 5 以上 |
 | `{ Quest = "GoblinHunt", State = "active" }` | クエストの状態：`none` 受注前 / `active` 進行中 / `ready` 報告待ち / `done` 完了 |
-| `{ Full = true }` / `{ NotFull = true }` | HP と MP が満タン / どちらかが減っている |
+| `{ Full = true }` / `{ NotFull = true }` | 主人公と仲間の HP と MP がみな満タン / だれかが減っている |
 | `{ InParty = "Mage" }` / `{ NotInParty = "Mage" }` | その人が仲間にいる / いない |
 | `{ Result = 1 }` | 直前の選択肢で1番目を選んだ（`If` の中で使う） |
 
@@ -74,7 +74,7 @@ Events.Sign = {                       -- キー（Sign）がイベントの Id�
 | `{ GiveItem = "Herb", Count = 2 }` | 道具・武器・防具を渡す（武器・防具は、何も装備していなければ装備する） |
 | `{ TakeItem = "Herb", Count = 1 }` | もらう。足りなければもらわず、`Result` が 0 になる（足りれば 1） |
 | `{ GiveExp = 30 }` | 経験値を渡す（レベルが上がれば文章が出る） |
-| `{ Heal = true }` | HP・MP を全回復し、状態も治す |
+| `{ Heal = true }` | 主人公と仲間の HP・MP を全回復し、状態も治す |
 | `{ StartQuest = "Id" }` | クエストを受注（いまの順番のクエストで、受注前のときだけ） |
 | `{ CompleteQuest = "Id" }` | クエストを報告して報酬を渡す（報告待ちのときだけ） |
 | `{ OpenShop = "Village" }` | お店を開く（品ぞろえは `Data/Shops`） |

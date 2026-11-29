@@ -33,11 +33,13 @@ function Abilities.parse(cmd: any): (string?, string?)
 	return nil, nil
 end
 
--- 使えるか（使えなければ理由を返す）。place は "battle" か "field"
-function Abilities.check(player, kind: string, id: string, place: string): (boolean, string?, any)
+-- 使えるか（使えなければ理由を返す）。place は "battle" か "field"。
+-- user は使う人（Party.unit。省くと主人公）。呪文は、その人が覚えていて MP が足りるときだけ
+function Abilities.check(player, kind: string, id: string, place: string, user: any?): (boolean, string?, any)
+	user = user or S.Party.unit(player, nil)
 	if kind == "skill" then
 		local def = DB.skills[id]
-		if not def or not table.find(S.PlayerData.skills(player), id) then
+		if not def or not table.find(user.skills(), id) then
 			return false, "その呪文は使えない。"
 		end
 		if not Database.usableIn(def, place) then
@@ -46,7 +48,7 @@ function Abilities.check(player, kind: string, id: string, place: string): (bool
 		if def.Target == "enemy" and place ~= "battle" then
 			return false, ("%sは今は使えない。"):format(def.Name)
 		end
-		if player:GetAttribute("MP") < (def.MpCost or 0) then
+		if user.mp() < (def.MpCost or 0) then
 			return false, "MPが足りない！"
 		end
 		return true, nil, def
@@ -66,18 +68,18 @@ function Abilities.check(player, kind: string, id: string, place: string): (bool
 	return false, "それは使えない。"
 end
 
--- 回復だけの効果で、HP・MP がもう満タンか（フィールドでは使っても無駄なので止める）
-local function nothingToRecover(player, def): boolean
+-- 回復だけの効果で、相手の HP・MP がもう満タンか（フィールドでは使っても無駄なので止める）
+local function nothingToRecover(target, def): boolean
 	local any = false
 	for _, e in ipairs(def.Effects or {}) do
 		if e.RecoverHP ~= nil then
 			any = true
-			if player:GetAttribute("HP") < player:GetAttribute("MaxHP") then
+			if target.hp() < target.maxHP() then
 				return false
 			end
 		elseif e.RecoverMP ~= nil then
 			any = true
-			if player:GetAttribute("MP") < player:GetAttribute("MaxMP") then
+			if target.mp() < target.maxMP() then
 				return false
 			end
 		else
@@ -87,19 +89,26 @@ local function nothingToRecover(player, def): boolean
 	return any
 end
 
--- 使う。enemy は戦闘の相手（フィールドでは nil）
-function Abilities.use(player, kind: string, id: string, place: string, enemy: Enemy?): Outcome
-	local ok, why, def = Abilities.check(player, kind, id, place)
+-- 使う。enemy は戦闘の相手（フィールドでは nil）。
+-- opts = { user = 使う人の Id, target = 相手の Id }（主人公か仲間。省くと主人公。相手は敵に向けないときだけ）
+function Abilities.use(player, kind: string, id: string, place: string, enemy: Enemy?, opts: any?): Outcome
+	opts = opts or {}
+	local user = S.Party.unit(player, opts.user)
+	local ally = S.Party.unit(player, opts.target or (kind == "skill" and opts.user or nil))
+	if not user or not ally then
+		return { ok = false, message = "その人は仲間にいない。" }
+	end
+	local ok, why, def = Abilities.check(player, kind, id, place, user)
 	if not ok then
 		return { ok = false, message = why }
 	end
-	if place == "field" and nothingToRecover(player, def) then
+	if place == "field" and def.Target ~= "enemy" and nothingToRecover(ally, def) then
 		return { ok = false, message = "今は使う必要がない。" }
 	end
-	local name = player.DisplayName
+	local name = user.name
 	local head
 	if kind == "skill" then
-		player:SetAttribute("MP", player:GetAttribute("MP") - (def.MpCost or 0))
+		user.setMP(user.mp() - (def.MpCost or 0))
 		head = ("%sは%sを唱えた！"):format(name, def.Name)
 	else
 		S.PlayerData.removeItem(player, id, 1)
@@ -111,18 +120,13 @@ function Abilities.use(player, kind: string, id: string, place: string, enemy: E
 		local e = enemy :: Enemy
 		target = { hp = e.hp, maxHP = e.maxHP, mp = 0, maxMP = 0, def = e.def }
 	else
-		target = {
-			hp = player:GetAttribute("HP"),
-			maxHP = player:GetAttribute("MaxHP"),
-			mp = player:GetAttribute("MP"),
-			maxMP = player:GetAttribute("MaxMP"),
-			def = S.PlayerData.totalDef(player),
-		}
+		target = { hp = ally.hp(), maxHP = ally.maxHP(), mp = ally.mp(), maxMP = ally.maxMP(), def = ally.def() }
 	end
-	local user = { level = player:GetAttribute("Level"), atk = S.PlayerData.totalAtk(player) }
+	-- 相手の名前（自分にかけたときは出さない）
+	local who = (ally.id ~= user.id) and (ally.name .. "の") or ""
 	local parts, fx = {}, nil
 	local enemyHP = toEnemy and (enemy :: Enemy).hp or nil
-	for _, r in ipairs(Effects.apply(def.Effects or {}, user, target, rng)) do
+	for _, r in ipairs(Effects.apply(def.Effects or {}, { level = user.level(), atk = user.atk() }, target, rng)) do
 		if r.kind == "damage" then
 			if toEnemy then
 				enemyHP -= r.amount
@@ -130,19 +134,20 @@ function Abilities.use(player, kind: string, id: string, place: string, enemy: E
 				fx = fx
 					or { kind = def.Fx == "fire" and "fire" or "hitEnemy", amount = r.amount, hp = math.max(enemyHP, 0) }
 			else
-				player:SetAttribute("HP", math.max(0, player:GetAttribute("HP") - r.amount))
-				table.insert(parts, ("%sは %d のダメージを受けた！"):format(name, r.amount))
+				ally.setHP(ally.hp() - r.amount)
+				table.insert(parts, ("%sは %d のダメージを受けた！"):format(ally.name, r.amount))
 			end
 		elseif r.kind == "recoverHP" then
-			player:SetAttribute("HP", player:GetAttribute("HP") + r.amount)
-			table.insert(parts, ("HPが %d 回復した！"):format(r.amount))
+			ally.setHP(ally.hp() + r.amount)
+			table.insert(parts, ("%sHPが %d 回復した！"):format(who, r.amount))
 			fx = fx or { kind = "heal", amount = r.amount }
 		elseif r.kind == "recoverMP" then
-			player:SetAttribute("MP", player:GetAttribute("MP") + r.amount)
-			table.insert(parts, ("MPが %d 回復した！"):format(r.amount))
+			ally.setMP(ally.mp() + r.amount)
+			table.insert(parts, ("%sMPが %d 回復した！"):format(who, r.amount))
 			fx = fx or { kind = "heal", amount = r.amount }
 		elseif r.kind == "addState" or r.kind == "removeState" then
-			if S.States then
+			-- 状態は、いまは主人公だけ（仲間の状態は戦闘に出る段階 P2 で）
+			if S.States and ally.isLeader then
 				local line = S.States.applyResult(player, r, place)
 				if line then
 					table.insert(parts, line)

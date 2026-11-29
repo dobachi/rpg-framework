@@ -135,7 +135,19 @@ end
 
 -- ステージを作り、主人公（と仲間）と敵の写しを置く。作れなければ nil（フィールドのまま戦う）。
 -- members は仲間の Id の一覧（主人公の後ろに並べる）。current.actor は味方全員を入れたモデル（カメラが全員を映す）
-function BattleStage.enter(id, enemyModel, members)
+-- types は群れの敵の種類（1 体目はフィールドの敵）。2 体目からは、同じ種類のフィールドの敵の写し
+-- （見つからなければ 1 体目の写し）を、敵の奥へずらして並べる。current.enemy は敵全員を入れたモデル
+local function enemyTemplate(t, fallback)
+	local folder = workspace:FindFirstChild("Enemies")
+	for _, m in ipairs(folder and folder:GetChildren() or {}) do
+		if m:GetAttribute("EnemyType") == t and not m:GetAttribute("Defeated") then
+			return m
+		end
+	end
+	return fallback
+end
+
+function BattleStage.enter(id, enemyModel, members, types)
 	BattleStage.leave()
 	local def = id and stageDefs()[id]
 	local char = player.Character
@@ -162,7 +174,15 @@ function BattleStage.enter(id, enemyModel, members)
 		end
 	end
 	local hero = copy(char)
-	local enemy = copy(enemyModel)
+	local first = copy(enemyModel)
+	local enemy = nil
+	if first then
+		enemy = Instance.new("Model")
+		enemy.Name = "Foes"
+		first.Name = "E1"
+		first.Parent = enemy
+		enemy.PrimaryPart = first.PrimaryPart or first:FindFirstChildWhichIsA("BasePart", true)
+	end
 	local actor = Instance.new("Model")
 	actor.Name = "Allies"
 	actor.Parent = model
@@ -172,11 +192,10 @@ function BattleStage.enter(id, enemyModel, members)
 		actor.PrimaryPart = hero:FindFirstChild("HumanoidRootPart")
 	end
 	if enemy then
-		enemy.Name = "Enemy"
 		enemy.Parent = model
 	end
 	local aw = hero and width(hero) or 2
-	local ew = enemy and width(enemy) or 2
+	local ew = first and width(first) or 2
 	local heroX = -(GAP / 2 + aw / 2)
 	if hero then
 		stand(hero, heroX, 1)
@@ -191,8 +210,22 @@ function BattleStage.enter(id, enemyModel, members)
 	if not hero then
 		actor = nil
 	end
-	if enemy then
-		stand(enemy, GAP / 2 + ew / 2, -1)
+	if first then
+		local ex = GAP / 2 + ew / 2
+		stand(first, ex, -1)
+		-- 群れの 2 体目から: 敵の奥（+X 側）へずらし、手前（+Z・カメラ側）と奥（-Z）へ交互に並べる（重なって隠れないように）
+		for i = 2, #(types or {}) do
+			local c = copy(enemyTemplate(types[i], enemyModel))
+			if c then
+				c.Name = "E" .. i
+				c.Parent = enemy
+				stand(c, ex + 2.8 * (i - 1) + (width(c) - ew) / 2, -1)
+				local side = (i % 2 == 0) and 1 or -1
+				c:PivotTo(
+					c:GetPivot() + ORIGIN:VectorToWorldSpace(Vector3.new(0, 0, side * 3.2 * math.ceil((i - 1) / 2)))
+				)
+			end
+		end
 	end
 	model.Parent = workspace
 	current = { id = id, model = model, actor = actor, enemy = enemy }

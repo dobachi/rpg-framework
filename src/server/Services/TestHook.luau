@@ -168,7 +168,17 @@ function actions.battle(player, enemyName)
 		S.Battle.setCooldown(player, 0)
 		enemy:SetAttribute("Busy", false)
 		enemy:SetAttribute("Defeated", false)
-		S.Battle.start(player, enemy)
+		S.Battle.start(player, enemy, {}) -- 検証の戦闘は群れなし（群れは battleTroop）
+	end
+end
+-- 群れで戦闘を始める。arg = { enemy = フィールドの敵の名前, troop = { 群れの仲間の種類… } }
+function actions.battleTroop(player, arg)
+	local enemy = S.Enemies.find(arg.enemy)
+	if enemy and not S.Battle.isInBattle(player) then
+		S.Battle.setCooldown(player, 0)
+		enemy:SetAttribute("Busy", false)
+		enemy:SetAttribute("Defeated", false)
+		S.Battle.start(player, enemy, arg.troop or {})
 	end
 end
 function actions.state(player)
@@ -178,8 +188,13 @@ end
 function actions.forceTarget(player, id)
 	S.Battle.forceTarget(player, id)
 end
-function actions.setEnemyHP(player, hp)
-	S.Battle.setEnemyHP(player, hp)
+-- 敵の HP を決める。arg は数（1 体目）か { hp, key = "E2" }
+function actions.setEnemyHP(player, arg)
+	if typeof(arg) == "table" then
+		S.Battle.setEnemyHP(player, arg.hp, arg.key)
+	else
+		S.Battle.setEnemyHP(player, arg)
+	end
 end
 function actions.endBattle(player)
 	if S.Battle.isInBattle(player) then

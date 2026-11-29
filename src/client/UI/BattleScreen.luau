@@ -36,6 +36,21 @@ local enemyName, setEnemyHP, enemyStroke, msgText, blackout, flashPanel
 local runBtn, subList, subTitle
 local busy = true
 local enemyMaxHP = 1
+-- 群れのとき: 敵の窓の行 { name, setHP, maxHP }、敵の様子 { name, hp, maxHP }（サーバーから届いた最新）
+local enemyRows = {}
+local enemyRowsFrame
+local enemyList = {}
+
+-- 生きている敵（相手を選ぶ一覧に使う）。{ index, name }
+local function aliveEnemyList()
+	local out = {}
+	for i, e in ipairs(enemyList) do
+		if e.hp > 0 then
+			table.insert(out, { index = i, name = e.name })
+		end
+	end
+	return out
+end
 local skipLine = false -- 押されたら、いま表示している行の待ちを切り上げる
 local skipCount = 0 -- 切り上げた回数（検証用）
 local currentBattleIsBoss = false
@@ -149,6 +164,14 @@ end
 BattleScreen.choose = function(cmd)
 	send(cmd)
 end
+-- コマンドのボタンを押したのと同じ（検証用）。"attack" なら、敵が 2 体以上のときは相手を選ぶ一覧が出る
+function BattleScreen.press(cmd)
+	if cmd == "attack" and #aliveEnemyList() > 1 then
+		BattleScreen.openEnemyTargets("attack")
+	else
+		send(cmd)
+	end
+end
 -- いま選んでいる人（検証用）
 function BattleScreen.turnState()
 	return {
@@ -194,6 +217,8 @@ local function addCommand(order, label, cmd)
 		end
 		if cmd == "skill" or cmd == "item" then
 			openSubMenu(cmd) -- 一覧を出す（ターンはまだ使わない）
+		elseif cmd == "attack" and #aliveEnemyList() > 1 then
+			BattleScreen.openEnemyTargets("attack") -- 敵が 2 体以上なら、どの敵か選ぶ
 		else
 			send(cmd)
 		end
@@ -265,9 +290,11 @@ openSubMenu = function(kind)
 		if e.ok then
 			b.Activated:Connect(function()
 				local cmd = kind .. ":" .. e.id
-				-- 仲間がいて、敵に向けないもの（回復など）は相手を選ぶ
+				-- 仲間がいて、敵に向けないもの（回復など）は相手を選ぶ。敵に向けるもので敵が 2 体以上なら、どの敵か選ぶ
 				if #actors > 1 and e.def and e.def.Target ~= "enemy" then
 					BattleScreen.openTargets(cmd)
+				elseif e.def and e.def.Target == "enemy" and #aliveEnemyList() > 1 then
+					BattleScreen.openEnemyTargets(cmd)
 				else
 					send(cmd)
 				end
@@ -280,6 +307,40 @@ openSubMenu = function(kind)
 	sub.Position = cmd.Position
 	sub.AnchorPoint = cmd.AnchorPoint
 	cmd.Visible = false
+	sub.Visible = true
+end
+
+-- 敵を選ぶ一覧（生きている敵が 2 体以上のとき）。押すと「コマンド>E番号」で決める
+function BattleScreen.openEnemyTargets(cmd)
+	local Kit = U.Kit
+	for _, c in ipairs(subList:GetChildren()) do
+		if c:IsA("TextButton") then
+			c:Destroy()
+		end
+	end
+	subTitle.Text = "どの敵？"
+	for i, e in ipairs(aliveEnemyList()) do
+		local b = Kit.make("TextButton", {
+			Name = "enemy:E" .. e.index,
+			LayoutOrder = i,
+			Size = UDim2.new(1, -8, 0, 44),
+			BackgroundTransparency = 1,
+			Font = Kit.FONT,
+			TextSize = 22,
+			TextColor3 = Kit.WHITE,
+			Text = "  " .. e.name,
+			TextXAlignment = Enum.TextXAlignment.Left,
+		}, subList)
+		b.Activated:Connect(function()
+			send(cmd .. ">E" .. e.index)
+		end)
+	end
+	local cmdWin = BattleScreen.commands
+	local sub = BattleScreen.subMenu
+	sub.Size = UDim2.fromOffset(cmdWin.Size.X.Offset, math.max(cmdWin.Size.Y.Offset, BattleScreen.subMenuHeight))
+	sub.Position = cmdWin.Position
+	sub.AnchorPoint = cmdWin.AnchorPoint
+	cmdWin.Visible = false
 	sub.Visible = true
 end
 
@@ -310,6 +371,45 @@ function BattleScreen.openTargets(cmd)
 				send(cmd .. ">" .. a.id)
 			end)
 		end
+	end
+end
+
+-- 敵の窓を作りなおす（群れなら一体一行、1 体なら今までの窓）
+function BattleScreen.setEnemies(list)
+	local Kit = U.Kit
+	enemyList = list
+	for _, r in ipairs(enemyRows) do
+		r.frame:Destroy()
+	end
+	enemyRows = {}
+	local group = #list > 1
+	enemyName.Visible = not group
+	setEnemyHP(1)
+	enemyRowsFrame.Visible = group
+	for _, d in ipairs(BattleScreen.enemyWin:GetChildren()) do
+		if d:IsA("Frame") and d ~= enemyRowsFrame and d.Name ~= "Rows" then
+			d.Visible = not group -- 1 体のときの HP のバー
+		end
+	end
+	BattleScreen.enemyWin.Size = group and UDim2.fromOffset(320, 16 + #list * 26) or UDim2.fromOffset(320, 76)
+	if not group then
+		return
+	end
+	for i, e in ipairs(list) do
+		local f = Kit.make("Frame", {
+			Name = "E" .. i,
+			LayoutOrder = i,
+			Size = UDim2.new(1, 0, 0, 24),
+			BackgroundTransparency = 1,
+		}, enemyRowsFrame)
+		local name = Kit.text({ Size = UDim2.fromScale(0.55, 1), TextSize = 18, Text = e.name }, f)
+		local setHP, fill = Kit.bar(
+			Color3.fromRGB(230, 70, 70),
+			{ Size = UDim2.new(0.42, 0, 0, 8), Position = UDim2.new(0.58, 0, 0.5, -4) },
+			f
+		)
+		setHP(e.hp / math.max(1, e.maxHP))
+		enemyRows[i] = { frame = f, name = name, setHP = setHP, bar = fill.Parent, maxHP = e.maxHP }
 	end
 end
 
@@ -405,6 +505,16 @@ local function blinkEnemy(times)
 	end)
 end
 
+-- その敵の HP のバー（群れなら行、1 体なら今の窓）
+local function setEnemyHPAt(idx, hp)
+	local row = enemyRows[idx or 1]
+	if #enemyRows > 1 and row then
+		row.setHP(hp / math.max(1, row.maxHP))
+	else
+		setEnemyHP(hp / enemyMaxHP)
+	end
+end
+
 local FX = {}
 function FX.hitEnemy(fx)
 	blinkEnemy(3)
@@ -458,6 +568,13 @@ function FX.defeat(fx)
 		end)
 		return
 	end
+	local row = #enemyRows > 1 and enemyRows[fx.e or 1]
+	if row then
+		-- 群れ: 倒した敵の行を薄くする
+		TweenService:Create(row.name, TweenInfo.new(0.6), { TextTransparency = 0.75 }):Play()
+		row.bar.Visible = false
+		return
+	end
 	TweenService:Create(enemyName, TweenInfo.new(0.6), { TextTransparency = 1 }):Play()
 end
 
@@ -471,7 +588,7 @@ local function playFx(fx)
 		U.BattleCamera.punch() -- 攻撃・呪文のときはカメラを少し敵に寄せる
 	end
 	if fx.hp then
-		setEnemyHP(fx.hp / enemyMaxHP)
+		setEnemyHPAt(fx.e, fx.hp)
 	end
 	fn(fx)
 end
@@ -640,6 +757,14 @@ function BattleScreen.init()
 		enemyWin
 	)
 	enemyStroke = enemyWin:FindFirstChildOfClass("UIStroke")
+	-- 群れのときの行（名前と HP のバー）
+	enemyRowsFrame = Kit.make("Frame", {
+		Name = "Rows",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		Visible = false,
+	}, enemyWin)
+	Kit.make("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder }, enemyRowsFrame)
 
 	-- メッセージウィンドウ（上。敵の名前の右）
 	local msgWin = Kit.window(
@@ -742,6 +867,7 @@ function BattleScreen.init()
 			msgText.Text = ""
 			enemyName.Text = info.name
 			enemyName.TextTransparency = 0
+			BattleScreen.setEnemies(info.enemies or { { name = info.name, hp = info.hp, maxHP = info.maxHP } })
 			U.Hud.setDisplayStats(info.st)
 			enemyMaxHP = info.maxHP
 			enemyName.TextColor3 = info.boss and Color3.fromRGB(255, 120, 90) or Kit.WHITE
@@ -765,14 +891,20 @@ function BattleScreen.init()
 						table.insert(members, a.id)
 					end
 				end
-				local stage = U.BattleStage.enter(info.stage, info.model, members)
+				local types = {}
+				for _, e in ipairs(info.enemies or {}) do
+					table.insert(types, e.type)
+				end
+				local stage = U.BattleStage.enter(info.stage, info.model, members, types)
 				if stage then
 					U.BattleCamera.start(stage.enemy, stage.actor)
 				else
 					U.BattleCamera.start(info.model)
 				end
 			end, info.boss == true)
-			pushLines({ info.boss and (info.name .. "が立ちはだかった！") or (info.name .. "が現れた！") })
+			-- 群れなら「〇〇たちが現れた！」
+			local who = (info.enemies and #info.enemies > 1) and (info.enemies[1].name .. "たち") or info.name
+			pushLines({ info.boss and (who .. "が立ちはだかった！") or (who .. "が現れた！") })
 			setCommandsEnabled(true)
 		end)
 	end)
@@ -780,7 +912,17 @@ function BattleScreen.init()
 	BattleUpdate.OnClientEvent:Connect(function(data)
 		enqueue(function()
 			pushLines(data.log)
-			setEnemyHP(data.enemyHP / data.enemyMaxHP)
+			if data.enemies and #enemyRows > 1 then
+				enemyList = data.enemies
+				for i, e in ipairs(data.enemies) do
+					setEnemyHPAt(i, e.hp)
+				end
+			else
+				if data.enemies then
+					enemyList = data.enemies
+				end
+				setEnemyHP(data.enemyHP / data.enemyMaxHP)
+			end
 			if #data.log > 0 then
 				setCommandsEnabled(true)
 			end

@@ -54,9 +54,24 @@ local function stamp(log: { LogLine }, player)
 	end
 end
 
+-- 敵の様子（画面の敵の窓）: { { name, hp, maxHP } }
+local function enemyView(bt)
+	local out = {}
+	for _, e in ipairs(bt.enemies) do
+		table.insert(out, { name = e.name, hp = math.max(e.hp, 0), maxHP = e.def.MaxHP })
+	end
+	return out
+end
+
 local function sendUpdate(player, bt, log: { LogLine })
 	stamp(log, player)
-	BattleUpdate:FireClient(player, { log = log, enemyHP = math.max(bt.hp, 0), enemyMaxHP = bt.def.MaxHP })
+	local first = bt.enemies[1]
+	BattleUpdate:FireClient(player, {
+		log = log,
+		enemies = enemyView(bt),
+		enemyHP = math.max(first.hp, 0),
+		enemyMaxHP = first.def.MaxHP,
+	})
 end
 
 ---------------------------------------------------------------- 開始・終了
@@ -120,7 +135,39 @@ function Battle.finish(player, result, log: { LogLine })
 end
 
 -- 戦闘を始める（条件は確かめない。tryStart か検証から呼ぶ）
-function Battle.start(player, enemy)
+-- 群れの敵の一覧（シンボルの敵 ＋ 群れの仲間）。troop を渡すとその組み合わせ（検証用）、省くと敵の Troop から選ぶ
+local function buildEnemies(enemyType, def, troop)
+	local types = { enemyType }
+	local extra = troop
+	if extra == nil and typeof(def.Troop) == "table" and #def.Troop > 0 then
+		extra = def.Troop[rng:NextInteger(1, #def.Troop)]
+	end
+	for _, t in ipairs(extra or {}) do
+		if EnemyDefs[t] and #types < 6 then
+			table.insert(types, t)
+		end
+	end
+	local count = {}
+	for _, t in ipairs(types) do
+		local n = EnemyDefs[t].DisplayName
+		count[n] = (count[n] or 0) + 1
+	end
+	local letters = { "A", "B", "C", "D", "E", "F" }
+	local used = {}
+	local out = {}
+	for i, t in ipairs(types) do
+		local d = EnemyDefs[t]
+		local name = d.DisplayName
+		if count[name] > 1 then
+			used[name] = (used[name] or 0) + 1
+			name ..= letters[used[name]]
+		end
+		table.insert(out, { key = "E" .. i, type = t, def = d, hp = d.MaxHP, name = name, charged = false })
+	end
+	return out
+end
+
+function Battle.start(player, enemy, troop)
 	local enemyType = enemy:GetAttribute("EnemyType")
 	local def = EnemyDefs[enemyType]
 	if not def then
@@ -150,6 +197,7 @@ function Battle.start(player, enemy)
 		turn = 0,
 		charged = false,
 		actors = actors,
+		enemies = buildEnemies(enemyType, def, troop), -- 戦う敵（群れ）{ key, type, def, hp, name, charged }
 	}
 	S.PlayerData.setFrozen(player, true)
 	-- 主人公は敵の方を、ふつうの敵は主人公の方を向く（ボスは撃破の演出で元の位置と向きを使うので向きを変えない）
@@ -183,6 +231,13 @@ function Battle.start(player, enemy)
 		noRun = def.NoRun == true,
 		st = S.PlayerData.snapshot(player),
 		actors = actors, -- 戦う人（主人公と仲間）{ id, name }。コマンドはこの順に一人ずつ選ぶ
+		enemies = (function()
+			local out = {}
+			for _, e in ipairs(battles[player].enemies) do
+				table.insert(out, { key = e.key, type = e.type, name = e.name, hp = e.hp, maxHP = e.def.MaxHP })
+			end
+			return out
+		end)(), -- 戦う敵（群れ）
 	})
 end
 
@@ -233,7 +288,8 @@ pickEnemySkill = function(def)
 end
 
 -- 敵が技を使う（相手 unit は主人公か仲間。Party.unit）。効果の結果を文章にして log に足す
-enemySkill = function(player, def, sk, defending, log, unit)
+enemySkill = function(player, e, sk, defending, log, unit)
+	local def = e.def
 	local target = { hp = unit.hp(), maxHP = unit.maxHP(), mp = unit.mp(), maxMP = unit.maxMP(), def = unit.def() }
 	local parts, fx = {}, nil
 	for _, r in ipairs(Effects.apply(sk.Effects or {}, { level = 1, atk = def.Atk }, target, rng)) do
@@ -249,7 +305,7 @@ enemySkill = function(player, def, sk, defending, log, unit)
 			end
 		end
 	end
-	local head = (sk.EnemyText or "%sの%s！"):format(def.DisplayName, sk.Name)
+	local head = (sk.EnemyText or "%sの%s！"):format(e.name, sk.Name)
 	table.insert(log, { text = head .. (#parts > 0 and (" " .. table.concat(parts, " ")) or ""), fx = fx })
 end
 
@@ -309,6 +365,10 @@ local function readCommands(player, bt, raw)
 	for _, a in ipairs(bt.actors) do
 		known[a.id] = true
 	end
+	local enemyKeys = {}
+	for _, e in ipairs(bt.enemies) do
+		enemyKeys[e.key] = true
+	end
 	local n = 0
 	for id, cmd in pairs(raw) do
 		n += 1
@@ -319,7 +379,7 @@ local function readCommands(player, bt, raw)
 		if not c or (c.kind == "run" and id ~= leader) then
 			return nil
 		end
-		if c.target and not known[c.target] then
+		if c.target and not known[c.target] and not enemyKeys[c.target] then
 			return nil
 		end
 		out[id] = c
@@ -356,6 +416,32 @@ local function applyTactics(player, bt, cmds)
 	end
 end
 
+-- 生きている敵
+local function aliveEnemies(bt)
+	local out = {}
+	for _, e in ipairs(bt.enemies) do
+		if e.hp > 0 then
+			table.insert(out, e)
+		end
+	end
+	return out
+end
+
+-- 狙う敵: 選んだ敵が生きていればその敵、倒れていれば（選んでいなければ）生きている最初の敵
+local function pickEnemy(bt, key)
+	for i, e in ipairs(bt.enemies) do
+		if e.key == key and e.hp > 0 then
+			return e, i
+		end
+	end
+	for i, e in ipairs(bt.enemies) do
+		if e.hp > 0 then
+			return e, i
+		end
+	end
+	return nil, nil
+end
+
 local function onCommand(player, raw)
 	local bt = battles[player]
 	if not bt or bt.busy then
@@ -384,40 +470,58 @@ local function onCommand(player, raw)
 	end
 	bt.busy = true
 
-	local def = bt.def
 	local log: { LogLine } = {}
 	local defending = {}
+	local lastFallen = nil -- 最後に倒した敵（勝ったときの文章に使う）
+
+	-- 敵が倒れたら、ほかの敵が残っていれば「倒した」の行（最後の 1 体は、勝ったときの文章で）
+	local function checkFall(e, idx)
+		if e.hp <= 0 and not e.fallen then
+			e.fallen = true
+			lastFallen = e
+			if #aliveEnemies(bt) > 0 then
+				table.insert(log, { text = ("%sを倒した！"):format(e.name), fx = { kind = "defeat", e = idx } })
+			end
+		end
+	end
 
 	-- 味方の行動（主人公 → 仲間の順）。倒れている人は行動しない
 	for _, a in ipairs(bt.actors) do
 		local u = S.Party.unit(player, a.id)
 		local c = cmds[a.id]
-		if u and c and u.hp() > 0 and bt.hp > 0 then
+		if u and c and u.hp() > 0 and #aliveEnemies(bt) > 0 then
 			-- 眠りなどで動けないときは、行動の代わりにその文章
 			local blockedText = S.States.blocked(player, u.id)
 			if blockedText then
 				table.insert(log, blockedText)
 			elseif c.kind == "attack" then
-				local dmg = BattleCalc.physical(u.atk(), def.Def, rng)
-				bt.hp -= dmg
+				local e, idx = pickEnemy(bt, c.target)
+				local dmg = BattleCalc.physical(u.atk(), e.def.Def, rng)
+				e.hp -= dmg
 				table.insert(log, {
-					text = ("%sの攻撃！ %sに %d のダメージ！"):format(u.name, def.DisplayName, dmg),
-					fx = { kind = "hitEnemy", amount = dmg, hp = math.max(bt.hp, 0) },
+					text = ("%sの攻撃！ %sに %d のダメージ！"):format(u.name, e.name, dmg),
+					fx = { kind = "hitEnemy", amount = dmg, hp = math.max(e.hp, 0), e = idx },
 				})
+				checkFall(e, idx)
 			elseif c.kind == "skill" or c.kind == "item" then
+				local e, idx = pickEnemy(bt, c.target)
 				local out = S.Abilities.use(
 					player,
 					c.kind,
 					c.id,
 					"battle",
-					{ name = def.DisplayName, hp = bt.hp, maxHP = def.MaxHP, def = def.Def },
-					{ user = u.id, target = c.target }
+					{ name = e.name, hp = e.hp, maxHP = e.def.MaxHP, def = e.def.Def },
+					{ user = u.id, target = (c.target and c.target:sub(1, 1) ~= "E") and c.target or nil }
 				)
 				if out.ok then
 					if out.enemyHP then
-						bt.hp = out.enemyHP
+						e.hp = out.enemyHP
+					end
+					if out.fx and out.enemyHP then
+						out.fx.e = idx
 					end
 					table.insert(log, { text = out.text, fx = out.fx })
+					checkFall(e, idx)
 				else
 					table.insert(log, ("%sは%s"):format(u.name, out.message or "何もできなかった。"))
 				end
@@ -439,98 +543,111 @@ local function onCommand(player, raw)
 		end
 	end
 
-	-- 敵を倒した？
-	if bt.hp <= 0 then
-		if def.Boss then
+	-- 敵を全部倒した？
+	if #aliveEnemies(bt) == 0 then
+		local last = lastFallen or bt.enemies[#bt.enemies]
+		local lastIdx = table.find(bt.enemies, last)
+		if last.def.Boss then
 			table.insert(log, {
-				text = ("%sは崩れ落ちた……！"):format(def.DisplayName),
-				fx = { kind = "defeat", boss = true },
+				text = ("%sは崩れ落ちた……！"):format(last.name),
+				fx = { kind = "defeat", boss = true, e = lastIdx },
 			})
 		else
-			table.insert(log, { text = ("%sを倒した！"):format(def.DisplayName), fx = { kind = "defeat" } })
+			table.insert(log, { text = ("%sを倒した！"):format(last.name), fx = { kind = "defeat", e = lastIdx } })
 		end
 		stamp(log, player) -- 経験値やお金が増える前の数値
+		-- 経験値・お金は全員分の合計
+		local exp, gold = 0, 0
+		for _, e in ipairs(bt.enemies) do
+			exp += e.def.Exp or 0
+			gold += e.def.Gold or 0
+		end
 		-- 「経験値」の行では経験値のバーだけ進める（レベルが上がる場合は満タンで止める）。
 		-- HP の全回復やレベルの表示は「レベルが上がった」の行で変わる
 		local st = S.PlayerData.snapshot(player)
-		st.Exp = math.min(st.Exp + def.Exp, st.NextExp)
-		table.insert(log, { text = ("経験値を %d 獲得！"):format(def.Exp), st = st })
-		if def.Gold and def.Gold > 0 then
-			S.PlayerData.setGold(player, player:GetAttribute("Gold") + def.Gold)
+		st.Exp = math.min(st.Exp + exp, st.NextExp)
+		table.insert(log, { text = ("経験値を %d 獲得！"):format(exp), st = st })
+		if gold > 0 then
+			S.PlayerData.setGold(player, player:GetAttribute("Gold") + gold)
 			local st2 = table.clone(st)
 			st2.Gold = player:GetAttribute("Gold")
-			table.insert(log, { text = ("%d ゴールドを手に入れた！"):format(def.Gold), st = st2 })
+			table.insert(log, { text = ("%d ゴールドを手に入れた！"):format(gold), st = st2 })
 		end
 		-- 経験値は生きている人それぞれに（倒れている人は無し）
 		if player:GetAttribute("HP") > 0 then
-			S.PlayerData.addExp(player, def.Exp, log) -- レベルアップの行は、あとで上がった後の数値が付く
+			S.PlayerData.addExp(player, exp, log) -- レベルアップの行は、あとで上がった後の数値が付く
 		end
 		for _, a in ipairs(bt.actors) do
 			local u = S.Party.unit(player, a.id)
 			if u and not u.isLeader and u.hp() > 0 then
 				local before = #log
-				S.Party.addExp(player, a.id, def.Exp, log)
+				S.Party.addExp(player, a.id, exp, log)
 				if #log > before then
 					stamp(log, player)
 				end
 			end
 		end
-		player:SetAttribute("Kills", player:GetAttribute("Kills") + 1)
-		S.Quests.onEnemyDefeated(player, bt.type, log)
+		-- 倒した数・クエストは 1 体ずつ
+		for _, e in ipairs(bt.enemies) do
+			player:SetAttribute("Kills", player:GetAttribute("Kills") + 1)
+			S.Quests.onEnemyDefeated(player, e.type, log)
+		end
 		sendUpdate(player, bt, {})
 		Battle.finish(player, "win", log)
 		return
 	end
 
-	-- 敵のターン。生きている人の中から相手を選ぶ（検証では bt.forceTarget で決められる）
+	-- 敵のターン: 生きている敵がそれぞれ、生きている人の中から相手を選ぶ（検証では bt.forceTarget で決められる）
 	bt.turn += 1
-	local alive = aliveUnits(player, bt)
-	local target = alive[rng:NextInteger(1, #alive)]
-	if bt.forceTarget then
-		for _, u in ipairs(alive) do
-			if u.id == bt.forceTarget then
-				target = u
+	for _, e in ipairs(aliveEnemies(bt)) do
+		local alive = aliveUnits(player, bt)
+		if #alive == 0 then
+			break
+		end
+		local target = alive[rng:NextInteger(1, #alive)]
+		if bt.forceTarget then
+			for _, u in ipairs(alive) do
+				if u.id == bt.forceTarget then
+					target = u
+				end
 			end
 		end
-	end
-	if def.ChargeEvery and not bt.charged and bt.turn % def.ChargeEvery == 0 then
-		-- 力をためる（このターンは攻撃しない）。次のターンに強攻撃
-		bt.charged = true
-		table.insert(
-			log,
-			{ text = ("%sは力をためている……！"):format(def.DisplayName), fx = { kind = "charge" } }
-		)
-		stamp(log, player)
-	elseif target then
-		local power = 1
-		if bt.charged then
-			bt.charged = false
-			power = def.ChargePower or 2
-			table.insert(log, ("%sの痛恨の一撃！"):format(def.DisplayName))
-			stamp(log, player) -- ダメージを受ける前の数値
-		end
-		local skill = power == 1 and pickEnemySkill(def) or nil
-		if skill then
-			enemySkill(player, def, skill, defending[target.id], log, target)
-		else
-			local dmg = BattleCalc.physical(def.Atk * power, target.def(), rng)
-			if defending[target.id] then
-				dmg = BattleCalc.defended(dmg)
-			end
-			target.setHP(target.hp() - dmg)
-			table.insert(log, {
-				text = ("%sの攻撃！ %sは %d のダメージを受けた！"):format(
-					def.DisplayName,
-					target.name,
-					dmg
-				),
-				fx = { kind = "hitPlayer", amount = dmg, heavy = power > 1 },
-			})
-		end
-		stamp(log, player)
-		if target.hp() <= 0 then
-			table.insert(log, ("%sは力尽きた……"):format(target.name))
+		local def = e.def
+		if def.ChargeEvery and not e.charged and bt.turn % def.ChargeEvery == 0 then
+			-- 力をためる（このターンは攻撃しない）。次のターンに強攻撃
+			e.charged = true
+			table.insert(
+				log,
+				{ text = ("%sは力をためている……！"):format(e.name), fx = { kind = "charge" } }
+			)
 			stamp(log, player)
+		else
+			local power = 1
+			if e.charged then
+				e.charged = false
+				power = def.ChargePower or 2
+				table.insert(log, ("%sの痛恨の一撃！"):format(e.name))
+				stamp(log, player) -- ダメージを受ける前の数値
+			end
+			local skill = power == 1 and pickEnemySkill(def) or nil
+			if skill then
+				enemySkill(player, e, skill, defending[target.id], log, target)
+			else
+				local dmg = BattleCalc.physical(def.Atk * power, target.def(), rng)
+				if defending[target.id] then
+					dmg = BattleCalc.defended(dmg)
+				end
+				target.setHP(target.hp() - dmg)
+				table.insert(log, {
+					text = ("%sの攻撃！ %sは %d のダメージを受けた！"):format(e.name, target.name, dmg),
+					fx = { kind = "hitPlayer", amount = dmg, heavy = power > 1 },
+				})
+			end
+			stamp(log, player)
+			if target.hp() <= 0 then
+				table.insert(log, ("%sは力尽きた……"):format(target.name))
+				stamp(log, player)
+			end
 		end
 	end
 
@@ -559,7 +676,17 @@ end
 ---------------------------------------------------------------- 検証用
 function Battle.getState(player)
 	local bt = battles[player]
-	return bt and { hp = bt.hp, turn = bt.turn, charged = bt.charged, type = bt.type } or nil
+	if not bt then
+		return nil
+	end
+	local first = bt.enemies[1]
+	return {
+		hp = first.hp, -- 1 体目の敵の HP（群れでないときはその敵）
+		turn = bt.turn,
+		charged = first.charged,
+		type = bt.type,
+		enemies = enemyView(bt), -- 群れ全員 { name, hp, maxHP }
+	}
 end
 
 -- 敵が狙う人を決める（検証用。nil なら生きている人からランダム）
@@ -569,9 +696,15 @@ function Battle.forceTarget(player, id)
 	end
 end
 
-function Battle.setEnemyHP(player, hp)
-	if battles[player] then
-		battles[player].hp = hp
+-- 敵の HP を決める（検証用）。key を省くと 1 体目
+function Battle.setEnemyHP(player, hp, key)
+	local bt = battles[player]
+	if bt then
+		for _, e in ipairs(bt.enemies) do
+			if key == nil and e == bt.enemies[1] or e.key == key then
+				e.hp = hp
+			end
+		end
 	end
 end
 

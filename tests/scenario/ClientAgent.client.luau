@@ -171,6 +171,27 @@ end
 function actions.turnState()
 	return UI.BattleScreen.turnState()
 end
+-- 戦闘のコマンドを押して、出てきた一覧（相手を選ぶなど）の中身を返す
+function actions.battlePress(cmd)
+	UI.BattleScreen.press(cmd)
+	task.wait(0.3)
+	return UI.BattleScreen.subMenuState()
+end
+-- 敵の窓の行（群れのとき）: { { name, transparency } }
+function actions.enemyRows()
+	local out = {}
+	local rows = gui.Battle.EnemyWin:FindFirstChild("Rows")
+	for _, f in ipairs(rows and rows:GetChildren() or {}) do
+		if f:IsA("Frame") then
+			local t = f:FindFirstChildOfClass("TextLabel")
+			table.insert(out, { name = t and t.Text, faded = t and t.TextTransparency > 0.5 })
+		end
+	end
+	table.sort(out, function(a, b)
+		return a.name < b.name
+	end)
+	return out
+end
 -- 戦闘のメッセージを先に進める（画面を押したのと同じ）・進めた回数
 function actions.skip()
 	UI.BattleScreen.skip()

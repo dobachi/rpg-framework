@@ -104,6 +104,7 @@ Poison = {
 Goblin = {
 	DisplayName = "ゴブリン", MaxHP = 28, Atk = 10, Def = 4, Exp = 14, Gold = 10,
 	Skills = { { Skill = "PoisonBite", Rate = 0.3 } },  -- この確率で技を使う（使わなければ通常の攻撃）
+	Troop = { {}, { "Slime" } },  -- 群れ: 一緒に出てくる敵の組み合わせの候補（毎回ひとつ選ぶ。{} は 1 体だけ）
 	-- ボス: Boss = true, NoRun = true, ChargeEvery = 3, ChargePower = 2.2,
 	--       RequiresQuest = "KingHunt", LockedText = "…", RespawnTime = 60
 },

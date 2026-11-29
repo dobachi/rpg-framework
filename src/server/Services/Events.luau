@@ -69,6 +69,9 @@ local function stateFor(player, eventId): Conditions.State
 		inParty = function(id)
 			return S.Party.has(player, id)
 		end,
+		anyDead = function()
+			return #S.Party.deadList(player) > 0
+		end,
 		full = function()
 			return S.Party.allFull(player) -- 主人公と仲間が満タン
 		end,
@@ -88,8 +91,11 @@ function Events.activePage(player, eventId)
 end
 
 ---------------------------------------------------------------- 文章の差し込み
--- {name} 名前 / {gold} お金 / {var:名前} 変数 / {progress:クエストId}「題名　2/3」
+-- {name} 名前 / {gold} お金 / {var:名前} 変数 / {progress:クエストId}「題名　2/3」/ {reviveCost} 教会で生き返らせる代金
 local function expand(player, text)
+	text = text:gsub("{reviveCost}", function()
+		return tostring(S.Party.reviveCost(player))
+	end)
 	text = text:gsub("{name}", function()
 		return player.DisplayName
 	end)
@@ -251,6 +257,9 @@ local function makeCtx(player, eventId, def): Interpreter.Ctx
 		end,
 		removeMember = function(id)
 			return S.Party.remove(player, id)
+		end,
+		revive = function()
+			return S.Party.churchRevive(player)
 		end,
 		ending = function()
 			if not player:GetAttribute("Cleared") then

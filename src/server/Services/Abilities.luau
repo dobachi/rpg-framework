@@ -102,6 +102,13 @@ function Abilities.use(player, kind: string, id: string, place: string, enemy: E
 	if not ok then
 		return { ok = false, message = why }
 	end
+	-- 戦闘不能の人は使えないし、使われても生き返らない（生き返るのは教会）
+	if user.hp() <= 0 then
+		return { ok = false, message = ("%sは戦闘不能だ。"):format(user.name) }
+	end
+	if def.Target ~= "enemy" and ally.hp() <= 0 then
+		return { ok = false, message = ("%sは戦闘不能だ。"):format(ally.name) }
+	end
 	if place == "field" and def.Target ~= "enemy" and nothingToRecover(ally, def) then
 		return { ok = false, message = "今は使う必要がない。" }
 	end

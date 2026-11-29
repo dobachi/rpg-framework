@@ -284,6 +284,7 @@ function PlayerData.apply(player, data)
 	S.GameState.load(player, d)
 	S.Events.forget(player)
 	S.Party.load(player, d.Party)
+	S.Party.applyDead(player, d.Dead) -- 戦闘不能のまま（生き返るのは教会）
 	syncLeaderstats(player)
 end
 
@@ -317,6 +318,7 @@ function PlayerData.save(player)
 	local data = S.SaveService.Snapshot(player)
 	data.Inventory = table.clone(PlayerData.inventory(player))
 	data.Party = S.Party.export(player)
+	data.Dead = S.Party.deadList(player)
 	for k, v in pairs(S.GameState.export(player)) do
 		data[k] = v -- フラグ・変数・セルフフラグ
 	end
@@ -385,7 +387,13 @@ function PlayerData.init()
 		while true do
 			task.wait(Config.RegenInterval)
 			for _, p in ipairs(Players:GetPlayers()) do
-				if not S.Battle.isInBattle(p) and not p:GetAttribute("Downed") and p:GetAttribute("MaxHP") then
+				-- 戦闘不能（HP 0）の主人公は回復しない（生き返るのは教会）
+				if
+					not S.Battle.isInBattle(p)
+					and not p:GetAttribute("Downed")
+					and p:GetAttribute("MaxHP")
+					and (p:GetAttribute("HP") or 0) > 0
+				then
 					for _, s in ipairs({ "HP", "MP" }) do
 						local max = p:GetAttribute("Max" .. s)
 						local cur = p:GetAttribute(s)

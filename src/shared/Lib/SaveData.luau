@@ -23,6 +23,7 @@ export type Clean = {
 	Vars: { [string]: number }, -- シナリオの変数
 	SelfFlags: { [string]: boolean }, -- イベントごとのセルフフラグ（キーは "イベントId:A"）
 	Party: { PartyCalc.Member }, -- 仲間（主人公を除く。古いセーブは空）
+	Dead: { string }, -- 戦闘不能の人の Id（主人公か仲間）
 }
 
 export type Context = {
@@ -153,6 +154,22 @@ function SaveData.sanitize(data: any, ctx: Context): Clean
 		Vars = cleanVars(data.Vars),
 		SelfFlags = cleanFlags(data.SelfFlags),
 		Party = party,
+		Dead = (function()
+			-- 主人公か、いまの仲間だけ。重なりは外す
+			local ok, seen, out = { [ctx.leader or ""] = true }, {}, {}
+			for _, m in ipairs(party) do
+				ok[m.Id] = true
+			end
+			if typeof(data.Dead) == "table" then
+				for _, id in ipairs(data.Dead) do
+					if typeof(id) == "string" and ok[id] and not seen[id] then
+						seen[id] = true
+						table.insert(out, id)
+					end
+				end
+			end
+			return out
+		end)(),
 	}
 end
 

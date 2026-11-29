@@ -14,6 +14,7 @@
 --   { Result = n }                    直前の選択肢で n 番目を選んだ（お金を取るコマンドの後は、取れたら 1・足りなければ 0）
 --   { Full = true } / { NotFull = true }  主人公と仲間の HP と MP がみな満タン／だれかが減っている
 --   { InParty = "Id" } / { NotInParty = "Id" }  その人が仲間にいる／いない
+--   { AnyDead = true }                だれか（主人公か仲間）が戦闘不能
 -- 知らない条件は「満たさない」とみなす（書き間違いで勝手に進まないように）
 local Conditions = {}
 
@@ -29,6 +30,7 @@ export type State = {
 	result: () -> number?,
 	full: () -> boolean,
 	inParty: ((id: string) -> boolean)?,
+	anyDead: (() -> boolean)?,
 }
 
 export type Condition = { [string]: any }
@@ -63,6 +65,8 @@ local function one(c: Condition, s: State): boolean
 		return s.inParty ~= nil and s.inParty(c.InParty)
 	elseif c.NotInParty ~= nil then
 		return s.inParty ~= nil and not s.inParty(c.NotInParty)
+	elseif c.AnyDead ~= nil then
+		return s.anyDead ~= nil and s.anyDead() == (c.AnyDead == true)
 	elseif c.Result ~= nil then
 		return s.result() == c.Result
 	elseif c.Full ~= nil then

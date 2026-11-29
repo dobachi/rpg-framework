@@ -93,7 +93,7 @@ end
 -- デバッグの操作。actionId と arg（仲間・道具の Id、移動先など）。戦闘中は使えない（戦闘画面の表示とずれるため）
 --   主人公: boost（最強の切り替え）・heal・levelUp・rich
 --   仲間:   member（arg の人を加える／外すの切り替え）・memberLevelUp（レベルを 1 上げる）・memberBoost（最強の切り替え）・
---           memberHeal（全回復）・partyClear
+--           memberHeal（全回復）・partyClear。kill / revive（arg の人を戦闘不能にする／生き返らせる。主人公も）
 --   道具:   give（arg の道具・武器・防具を 1 つもらう）
 --   敵:     reviveEnemies（倒された敵をすべて復活）・noEncounter（敵と戦わないの切り替え）
 --   移動:   warp（arg は Data/Areas の "Id" か "Id.地点"）
@@ -177,6 +177,18 @@ function Debug.applyAction(player, actionId, arg)
 			return false
 		end
 		msg = ("%sのHPとMPが全回復した！"):format(nameOf(arg))
+	elseif (actionId == "kill" or actionId == "revive") and typeof(arg) == "string" then
+		local u = S.Party.unit(player, arg)
+		if not u then
+			return false
+		end
+		if actionId == "kill" then
+			u.setHP(0)
+			msg = ("%sは戦闘不能になった。"):format(u.name)
+		else
+			S.Party.revive(player, arg)
+			msg = ("%sが生き返った！"):format(u.name)
+		end
 	elseif actionId == "partyClear" then
 		local list = S.Party.list(player)
 		for i = #list, 1, -1 do

@@ -18,6 +18,13 @@ local Party = {}
 
 local members: { [Player]: { PartyCalc.Member } } = setmetatable({}, { __mode = "k" }) :: any
 
+-- HP・MP を満タンにする（sync で最大になる）。戦闘不能（HP 0）の人はそのまま（生き返るのは教会）
+local function fill(m)
+	if m.HP ~= 0 then
+		m.HP, m.MP = nil, nil
+	end
+end
+
 -- 仲間の数の上限（主人公を除く）
 function Party.max()
 	return math.max(0, (Config.PartyMax or 4) - 1)
@@ -158,7 +165,7 @@ function Party.addExp(player, id, amount, log)
 	while m.Exp >= Stats.expToNext(def, m.Level) do
 		m.Exp -= Stats.expToNext(def, m.Level)
 		m.Level += 1
-		m.HP, m.MP = nil, nil -- 全回復
+		fill(m) -- 全回復
 		Party.sync(player)
 		table.insert(log, ("%sのレベルが %d に上がった！"):format(name, m.Level))
 		local known = {}
@@ -182,7 +189,7 @@ function Party.levelUp(player, id)
 		if m.Id == id then
 			m.Level += 1
 			m.Exp = 0
-			m.HP, m.MP = nil, nil -- sync で満タンにする
+			fill(m)
 			Party.sync(player)
 			return m.Level
 		end
@@ -310,6 +317,9 @@ function Party.regen(player, rate)
 	for _, m in ipairs(list) do
 		local st = Party.stats(m, player)
 		local hp, mp = m.HP or st.MaxHP, m.MP or st.MaxMP
+		if hp <= 0 then
+			continue -- 戦闘不能の人は回復しない
+		end
 		if hp < st.MaxHP then
 			m.HP = math.min(st.MaxHP, hp + math.max(1, math.floor(st.MaxHP * rate)))
 		end
@@ -336,7 +346,7 @@ function Party.heal(player, id)
 	if not m then
 		return false
 	end
-	m.HP, m.MP = nil, nil -- sync で満タンにする
+	fill(m)
 	Party.sync(player)
 	return true
 end
@@ -348,7 +358,7 @@ function Party.toggleBoost(player, id)
 		return nil
 	end
 	m.Boost = not m.Boost
-	m.HP, m.MP = nil, nil -- 満タンにする
+	fill(m)
 	Party.sync(player)
 	return m.Boost
 end
@@ -378,13 +388,97 @@ function Party.allFull(player)
 end
 
 -- 主人公と仲間の HP・MP を満タンにする（宿屋・イベントの Heal・デバッグの全回復）
+-- 戦闘不能（HP 0）の人は生き返らない（生き返るのは教会と全滅のとき）
 function Party.healAll(player)
-	player:SetAttribute("HP", player:GetAttribute("MaxHP"))
-	player:SetAttribute("MP", player:GetAttribute("MaxMP"))
+	if player:GetAttribute("HP") > 0 then
+		player:SetAttribute("HP", player:GetAttribute("MaxHP"))
+		player:SetAttribute("MP", player:GetAttribute("MaxMP"))
+	end
 	for _, m in ipairs(Party.list(player)) do
-		m.HP, m.MP = nil, nil -- sync で満タンにする
+		fill(m)
 	end
 	Party.sync(player)
+end
+
+---------------------------------------------------------------- 戦闘不能と教会（docs/PARTY.md の S19）
+-- 戦闘不能か（HP が 0）
+function Party.isDead(player, id)
+	local u = Party.unit(player, id)
+	return u ~= nil and u.hp() <= 0
+end
+
+-- 戦闘不能の人の Id（主人公も含む。セーブに入れる）
+function Party.deadList(player)
+	local out = {}
+	if player:GetAttribute("HP") <= 0 then
+		table.insert(out, DB.leader)
+	end
+	for _, m in ipairs(Party.list(player)) do
+		if m.HP == 0 then
+			table.insert(out, m.Id)
+		end
+	end
+	return out
+end
+
+-- 一人を生き返らせる（HP・MP 満タン）
+function Party.revive(player, id)
+	if id == nil or id == DB.leader then
+		player:SetAttribute("HP", player:GetAttribute("MaxHP"))
+		player:SetAttribute("MP", player:GetAttribute("MaxMP"))
+		return true
+	end
+	local m = Party.find(player, id)
+	if not m then
+		return false
+	end
+	m.HP, m.MP = nil, nil
+	Party.sync(player)
+	return true
+end
+
+-- 全員を生き返らせて全回復する（全滅したときの強制の復活）
+function Party.reviveAll(player)
+	Party.revive(player, DB.leader)
+	for _, m in ipairs(Party.list(player)) do
+		m.HP, m.MP = nil, nil
+	end
+	Party.sync(player)
+end
+
+-- 教会の代金: 戦闘不能の人それぞれの レベル × Config.ReviveCostPerLevel の合計（だれもいなければ 0）
+function Party.reviveCost(player)
+	local per = Config.ReviveCostPerLevel or 10
+	local cost = 0
+	for _, id in ipairs(Party.deadList(player)) do
+		local level = id == DB.leader and player:GetAttribute("Level") or Party.find(player, id).Level
+		cost += level * per
+	end
+	return cost
+end
+
+-- 教会で生き返らせる（代金を払って、戦闘不能の人を全員）。だれもいない・お金が足りなければ false
+function Party.churchRevive(player)
+	local dead = Party.deadList(player)
+	local cost = Party.reviveCost(player)
+	if #dead == 0 or player:GetAttribute("Gold") < cost then
+		return false
+	end
+	S.PlayerData.setGold(player, player:GetAttribute("Gold") - cost)
+	for _, id in ipairs(dead) do
+		Party.revive(player, id)
+	end
+	return true
+end
+
+-- セーブから読んだ戦闘不能の人を、HP 0 にする
+function Party.applyDead(player, ids)
+	for _, id in ipairs(ids or {}) do
+		local u = Party.unit(player, id)
+		if u then
+			u.setHP(0)
+		end
+	end
 end
 
 -- 仲間から外す（装備は持ち物に残る）

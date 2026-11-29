@@ -185,17 +185,15 @@ local function whoArg(id)
 end
 
 -- 人の一覧（名前・レベル・HP・MP）。押すと onPick(id)
-local function charList(prefix, onPick)
+-- aliveOnly なら、戦闘不能の人は押せない
+local function charList(prefix, onPick, aliveOnly)
 	for i, c in ipairs(chars()) do
-		entry(
-			i,
-			prefix .. c.id,
-			("%s　Lv %d　HP %d/%d　MP %d/%d"):format(c.name, c.level, c.hp, c.maxHP, c.mp, c.maxMP),
-			true,
-			function()
-				onPick(c.id)
-			end
-		)
+		local dead = c.hp <= 0
+		local text = dead and ("%s　Lv %d　戦闘不能"):format(c.name, c.level)
+			or ("%s　Lv %d　HP %d/%d　MP %d/%d"):format(c.name, c.level, c.hp, c.maxHP, c.mp, c.maxMP)
+		entry(i, prefix .. c.id, text, not (aliveOnly and dead), function()
+			onPick(c.id)
+		end)
 	end
 end
 
@@ -264,7 +262,7 @@ local function targetPage()
 	end
 	charList("target:", function(id)
 		request({ action = "use", cmd = pending.cmd, user = whoArg(pending.user), target = whoArg(id) })
-	end)
+	end, true)
 end
 
 -- 装備の特徴の、その能力の値（無ければ 0）
@@ -429,7 +427,7 @@ local function statusPage()
 			i * 2 + 1,
 			table.concat({
 				("%s　Lv %d%s"):format(m.Name, m.Level, U.Hud.namesText(m.States)),
-				("HP %d/%d　MP %d/%d"):format(m.HP, m.MaxHP, m.MP, m.MaxMP),
+				m.HP <= 0 and "戦闘不能" or ("HP %d/%d　MP %d/%d"):format(m.HP, m.MaxHP, m.MP, m.MaxMP),
 				("攻撃 %d　防御 %d"):format(m.Atk, m.Def),
 				("武器 %s　防具 %s"):format(nameOf(m.Weapon), nameOf(m.Armor)),
 			}, "\n")
@@ -465,7 +463,7 @@ render = function()
 	elseif base == "skill" and page == "skill" and hasParty() then
 		charList("char:", function(id)
 			MenuScreen.open("skill@" .. id)
-		end)
+		end, true)
 	elseif base == "skill" then
 		skillPage(who)
 	elseif base == "target" then

@@ -183,6 +183,7 @@ function Hud.refresh()
 		if c then
 			local ratio = c.hp / math.max(1, c.maxHP)
 			row.name.Text = ("%s　Lv%d"):format(c.name, c.level)
+			row.name.TextColor3 = c.hp <= 0 and Color3.fromRGB(230, 80, 80) or U.Kit.WHITE -- 戦闘不能は赤
 			row.hp.Text = ("%d"):format(c.hp)
 			row.setHP(ratio, Hud.hpColor(ratio))
 			row.setMP(c.maxMP > 0 and c.mp / c.maxMP or 0)

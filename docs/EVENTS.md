@@ -53,6 +53,7 @@ Events.Sign = {                       -- キー（Sign）がイベントの Id�
 | `{ Quest = "GoblinHunt", State = "active" }` | クエストの状態：`none` 受注前 / `active` 進行中 / `ready` 報告待ち / `done` 完了 |
 | `{ Full = true }` / `{ NotFull = true }` | 主人公と仲間の HP と MP がみな満タンで、だれも状態（毒など）にかかっていない / そうでない |
 | `{ InParty = "Mage" }` / `{ NotInParty = "Mage" }` | その人が仲間にいる / いない |
+| `{ AnyDead = true }` | だれか（主人公か仲間）が戦闘不能 |
 | `{ Result = 1 }` | 直前の選択肢で1番目を選んだ（`If` の中で使う） |
 
 書き間違えた条件（知らないキー）は「満たさない」になる。
@@ -85,6 +86,7 @@ Events.Sign = {                       -- キー（Sign）がイベントの Id�
 | `{ SetRespawn = "Village.Inn" }` | 全滅したときに戻る場所を決める（セーブする） |
 | `{ AddMember = "Mage" }` | 仲間に加える（Data/Actors の Id）。満員・もういる・知らない Id なら加えず `Result = 0` |
 | `{ RemoveMember = "Mage" }` | 仲間から外す（装備は持ち物に残る）。いなければ `Result = 0` |
+| `{ Revive = true }` | 教会: 代金（一人あたり レベル × `Config.ReviveCostPerLevel`）を払って、戦闘不能の人を全員生き返らせる。だれもいない・お金が足りなければ `Result = 0`。文章の `{reviveCost}` に代金が入る |
 
 知らないコマンド（書き間違い）があると、そこでイベントを終え、Studio の出力に警告を出す。
 

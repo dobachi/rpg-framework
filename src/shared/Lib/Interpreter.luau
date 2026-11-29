@@ -23,6 +23,7 @@
 --   { SetRespawn = "Id.地点" }                  全滅したときに戻る場所を決める
 --   { AddMember = "Id" }                        仲間に加える（加えられなければ Result = 0。満員・もういる・知らない Id）
 --   { RemoveMember = "Id" }                     仲間から外す（いなければ Result = 0）
+--   { Revive = true }                           教会: 代金を払って戦闘不能の人を全員生き返らせる（だれもいない・お金が足りなければ Result = 0）
 --   { Wait = 1 }                                秒数だけ待つ
 local Conditions = require(script.Parent.Conditions)
 
@@ -50,6 +51,7 @@ export type Ctx = {
 	setRespawn: (target: string) -> (),
 	addMember: (id: string) -> boolean,
 	removeMember: (id: string) -> boolean,
+	revive: () -> boolean,
 	wait: (seconds: number) -> (),
 	warn: (message: string) -> (),
 	aborted: () -> boolean, -- プレイヤーが抜けたなど、続けられないとき true
@@ -129,6 +131,8 @@ local function runOne(cmd: { [string]: any }, ctx: Ctx, run: Run, depth: number)
 		run.result = ctx.addMember(cmd.AddMember) and 1 or 0
 	elseif cmd.RemoveMember ~= nil then
 		run.result = ctx.removeMember(cmd.RemoveMember) and 1 or 0
+	elseif cmd.Revive ~= nil then
+		run.result = ctx.revive() and 1 or 0
 	elseif cmd.Wait ~= nil then
 		ctx.wait(cmd.Wait)
 	else

@@ -45,9 +45,13 @@ function Areas.setRespawn(player, target)
 	return false
 end
 
--- 全滅したときに戻る位置（決めていなければスポーン地点）
+-- 全滅したときに戻る位置（決めていなければ Config.DefaultRespawn、それも無ければスポーン地点）
 function Areas.respawnCFrame(player)
-	local pos = Areas.resolve(player:GetAttribute("Respawn") or "")
+	local target = player:GetAttribute("Respawn") or ""
+	if target == "" then
+		target = Config.DefaultRespawn or ""
+	end
+	local pos = Areas.resolve(target)
 	if pos then
 		return CFrame.new(pos)
 	end

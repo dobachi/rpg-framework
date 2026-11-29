@@ -70,13 +70,7 @@ function Battle.finish(player, result, log: { LogLine })
 	S.States.endBattle(player) -- 戦闘が終わると治る状態（眠りなど）
 	if result ~= "lose" then
 		S.PlayerData.setFrozen(player, false)
-		-- 倒れていた人は HP 1 で起き上がる
-		for _, a in ipairs(bt.actors or {}) do
-			local u = S.Party.unit(player, a.id)
-			if u and u.hp() <= 0 then
-				u.setHP(1)
-			end
-		end
+		-- 倒れた人は戦闘不能のまま（生き返るのは教会。docs/PARTY.md の S19）
 	end
 
 	if result == "win" then
@@ -96,6 +90,7 @@ function Battle.finish(player, result, log: { LogLine })
 			table.insert(log, "お金が半分になってしまった……")
 		end
 		table.insert(log, "目の前が真っ暗になった……")
+		table.insert(log, "（教会で目を覚ます……）")
 		player:SetAttribute("Downed", true)
 		local wait = #log * Config.MessageDelay + Config.ReviveDelay
 		cooldown[player] = os.clock() + wait + Config.BattleCooldown
@@ -105,7 +100,7 @@ function Battle.finish(player, result, log: { LogLine })
 				return
 			end
 			S.States.clear(player) -- 復活したら状態も治る
-			S.Party.healAll(player) -- 主人公と仲間
+			S.Party.reviveAll(player) -- 全員を教会で強制的に生き返らせる（全回復）
 			local char = player.Character
 			if char then
 				char:PivotTo(S.Areas.respawnCFrame(player)) -- 最後に決めた場所（宿屋など）か、スポーン地点

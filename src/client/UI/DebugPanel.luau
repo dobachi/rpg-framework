@@ -126,7 +126,19 @@ local function entries(cat)
 				DebugPanel.rebuild()
 			end,
 		})
+		-- 戦闘不能にする／生き返らせる（主人公も仲間も）
+		local function deathEntry(hp)
+			table.insert(out, {
+				name = (hp <= 0 and "revive:" or "kill:") .. id,
+				label = hp <= 0 and "生き返らせる（いま戦闘不能）" or "戦闘不能にする",
+				color = Color3.fromRGB(90, 40, 40),
+				press = function()
+					act(hp <= 0 and "revive" or "kill", id)
+				end,
+			})
+		end
 		if id == DB.leader then
+			deathEntry(player:GetAttribute("HP") or 1)
 			for _, a in ipairs(DebugData.Actions) do
 				local label = a.Name
 				if a.Id == "boost" and player:GetAttribute("DebugBoost") then
@@ -157,6 +169,7 @@ local function entries(cat)
 				end,
 			})
 			if m then
+				deathEntry(m.HP)
 				table.insert(out, {
 					name = "memberBoost:" .. id,
 					label = m.Boost and "最強をやめる" or "最強にする",
@@ -445,7 +458,7 @@ function DebugPanel.init()
 	end
 
 	-- 状態が変わったら、右の一覧の文字（加える／外す・持っている数など）を作りなおす
-	for _, attr in ipairs({ "Party", "Inventory", "DebugBoost", "DebugNoEncounter", "DebugPhase" }) do
+	for _, attr in ipairs({ "Party", "Inventory", "DebugBoost", "DebugNoEncounter", "DebugPhase", "HP" }) do
 		player:GetAttributeChangedSignal(attr):Connect(function()
 			if panel.Visible then
 				DebugPanel.rebuild()

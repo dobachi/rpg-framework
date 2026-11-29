@@ -12,6 +12,7 @@ local Config = require(RPG:WaitForChild("Config"))
 local Lib = RPG:WaitForChild("Lib")
 local DB = require(Lib:WaitForChild("GameDB"))
 local MapKit = require(Lib:WaitForChild("MapKit"))
+local Outfit = require(Lib:WaitForChild("Outfit"))
 
 local Followers = {}
 
@@ -55,6 +56,14 @@ function Followers.build(id)
 	desc.LeftArmColor, desc.RightArmColor = shirt, shirt
 	desc.LeftLegColor, desc.RightLegColor = pants, pants
 	desc.Face = look.Face or 144075659 -- 顔（Look.Face で変えられる。初めは標準の笑顔）
+	-- ちびキャラの体型（Config.Chibi）
+	local chibi = Config.Chibi
+	if chibi then
+		desc.HeadScale = chibi.Head or 1
+		desc.HeightScale = chibi.Height or 1
+		desc.WidthScale = chibi.Width or 1
+		desc.DepthScale = chibi.Depth or 1
+	end
 	if look.Hair then
 		desc.HairAccessory = tostring(look.Hair) -- 髪（カタログのアクセサリーの Id。カンマ区切りで複数）
 	end
@@ -77,6 +86,7 @@ function Followers.build(id)
 	end
 	model.Name = id
 	model.Archivable = true -- 戦闘の場所で写しを作れるように
+	Outfit.apply(model, look.Outfit) -- 職業ごとの装飾品（部品の組み合わせ）
 	model:SetAttribute("MemberId", id)
 	local hum = model:FindFirstChildOfClass("Humanoid")
 	if hum then

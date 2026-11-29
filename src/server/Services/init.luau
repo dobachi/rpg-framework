@@ -21,6 +21,7 @@ local ORDER = {
 	"Town",
 	"FieldMenu", -- フィールドのメニュー（道具・呪文・装備）
 	"EquipLooks", -- 装備の見た目をキャラに付ける
+	"HeroLook", -- 主人公の見た目（ちびキャラの体型・装飾品）
 	"Events", -- イベント（会話・依頼・お店・宿屋など。中身は Data/Events）
 	"Debug",
 	"TestHook",

@@ -233,6 +233,15 @@ function BattleCamera.state()
 		copies = stage and (stage.actor ~= nil and stage.enemy ~= nil) or false,
 		allies = (stage and stage.actor) and #stage.actor:GetChildren() or 0, -- 並んでいる味方の数
 		foes = (stage and stage.enemy) and #stage.enemy:GetChildren() or 0, -- 並んでいる敵の数
+		alliesWithOutfit = (function() -- 装飾品（RPGOutfit）が付いている味方の数
+			local n = 0
+			for _, m in ipairs((stage and stage.actor) and stage.actor:GetChildren() or {}) do
+				if m:FindFirstChild("RPGOutfit") then
+					n += 1
+				end
+			end
+			return n
+		end)(),
 		humanoidAllies = (function() -- そのうち人型（Humanoid がある）の数
 			local n = 0
 			for _, m in ipairs((stage and stage.actor) and stage.actor:GetChildren() or {}) do

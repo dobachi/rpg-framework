@@ -82,6 +82,11 @@ local function setup(player)
 	end
 end
 
+-- 武器と盾の見た目を両方付けなおす（主人公の見た目を変えた後など）
+function EquipLooks.refreshPlayer(player)
+	refreshAll(player)
+end
+
 function EquipLooks.init()
 	Players.PlayerAdded:Connect(setup)
 	for _, p in ipairs(Players:GetPlayers()) do

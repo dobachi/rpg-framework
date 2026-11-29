@@ -69,6 +69,12 @@ end
 function Party.stats(m)
 	local def = DB.actors[m.Id]
 	local base = Stats.forLevel(def, m.Level)
+	-- デバッグの最強モード（仲間ごと。セーブしない）
+	if m.Boost and S.Debug and S.Debug.boostStats then
+		for k, v in pairs(S.Debug.boostStats()) do
+			base[k] = v
+		end
+	end
 	local _, weapon = DB.find(m.Weapon)
 	local _, armor = DB.find(m.Armor)
 	local bonus = Traits.sum({ weapon, armor })
@@ -102,6 +108,7 @@ function Party.sync(player)
 			Def = st.Def,
 			Weapon = m.Weapon,
 			Armor = m.Armor,
+			Boost = m.Boost == true,
 		})
 	end
 	player:SetAttribute("Party", HttpService:JSONEncode(out))
@@ -129,6 +136,63 @@ function Party.add(player, id)
 	table.insert(list, m)
 	Party.sync(player)
 	return true
+end
+
+-- 仲間のレベルを 1 上げる（デバッグ用。経験値は 0 から。HP・MP は満タン）。新しいレベルを返す（いなければ nil）
+function Party.levelUp(player, id)
+	for _, m in ipairs(Party.list(player)) do
+		if m.Id == id then
+			m.Level += 1
+			m.Exp = 0
+			m.HP, m.MP = nil, nil -- sync で満タンにする
+			Party.sync(player)
+			return m.Level
+		end
+	end
+	return nil
+end
+
+-- 仲間を探す（いなければ nil）
+function Party.find(player, id)
+	for _, m in ipairs(Party.list(player)) do
+		if m.Id == id then
+			return m
+		end
+	end
+	return nil
+end
+
+-- 仲間一人の HP・MP を満タンにする。いなければ false
+function Party.heal(player, id)
+	local m = Party.find(player, id)
+	if not m then
+		return false
+	end
+	m.HP, m.MP = nil, nil -- sync で満タンにする
+	Party.sync(player)
+	return true
+end
+
+-- デバッグの最強モード（仲間ごと）を切り替える。新しい値（true/false）を返す。いなければ nil
+function Party.toggleBoost(player, id)
+	local m = Party.find(player, id)
+	if not m then
+		return nil
+	end
+	m.Boost = not m.Boost
+	m.HP, m.MP = nil, nil -- 満タンにする
+	Party.sync(player)
+	return m.Boost
+end
+
+-- 主人公と仲間の HP・MP を満タンにする（宿屋・イベントの Heal・デバッグの全回復）
+function Party.healAll(player)
+	player:SetAttribute("HP", player:GetAttribute("MaxHP"))
+	player:SetAttribute("MP", player:GetAttribute("MaxMP"))
+	for _, m in ipairs(Party.list(player)) do
+		m.HP, m.MP = nil, nil -- sync で満タンにする
+	end
+	Party.sync(player)
 end
 
 -- 仲間から外す（装備は持ち物に残る）

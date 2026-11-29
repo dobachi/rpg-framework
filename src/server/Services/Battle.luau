@@ -174,6 +174,7 @@ function Battle.tryStart(player, enemy)
 		or player:GetAttribute("InEnding")
 		or player:GetAttribute("Downed")
 		or player:GetAttribute("InEvent")
+		or player:GetAttribute("DebugNoEncounter") -- デバッグの「敵と戦わない」
 	then
 		return
 	end

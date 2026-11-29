@@ -101,7 +101,7 @@ function Layout.apply()
 		U.MenuScreen.refresh() -- 「メニュー」ボタンとメニューの位置も画面の大きさで変わる
 	end
 	if U.DebugPanel then
-		U.DebugPanel.refresh() -- 「フェーズ」ボタンの位置も画面の大きさで変わる
+		U.DebugPanel.refresh() -- 「デバッグ」ボタンの位置も画面の大きさで変わる
 	end
 end
 

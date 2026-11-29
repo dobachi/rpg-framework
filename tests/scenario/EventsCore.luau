@@ -2,6 +2,8 @@
 -- 検証用のイベントを一時的に足して調べるので、ゲームの中身には左右されない
 return function(H)
 	local p = H.player
+	-- 検証の場所の近くを敵がうろついていると、戦闘になってイベントが始まらない。この検証のあいだは敵と戦わない
+	p:SetAttribute("DebugNoEncounter", true)
 	local function root()
 		return p.Character.HumanoidRootPart
 	end

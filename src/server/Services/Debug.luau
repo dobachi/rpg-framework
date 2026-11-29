@@ -90,10 +90,25 @@ function Debug.applyPhase(player, phaseId)
 	return true
 end
 
--- テスト用のステータス操作。戦闘中は使えない（戦闘画面の表示とずれるため）
-function Debug.applyAction(player, actionId)
+-- デバッグの操作。actionId と arg（仲間・道具の Id、移動先など）。戦闘中は使えない（戦闘画面の表示とずれるため）
+--   主人公: boost（最強の切り替え）・heal・levelUp・rich
+--   仲間:   member（arg の人を加える／外すの切り替え）・memberLevelUp（レベルを 1 上げる）・memberBoost（最強の切り替え）・
+--           memberHeal（全回復）・partyClear
+--   道具:   give（arg の道具・武器・防具を 1 つもらう）
+--   敵:     reviveEnemies（倒された敵をすべて復活）・noEncounter（敵と戦わないの切り替え）
+--   移動:   warp（arg は Data/Areas の "Id" か "Id.地点"）
+function Debug.applyAction(player, actionId, arg)
 	if S.Battle.isInBattle(player) then
 		return false
+	end
+	local DB = S.PlayerData.db
+	local function nameOf(id)
+		local a = DB.actors[id]
+		if a then
+			return a.Name or id
+		end
+		local _, def = DB.find(id)
+		return def and def.Name or id
 	end
 	local msg
 	if actionId == "boost" then
@@ -121,35 +136,83 @@ function Debug.applyAction(player, actionId)
 		local lines = {}
 		S.PlayerData.addExp(player, player:GetAttribute("NextExp") - player:GetAttribute("Exp"), lines)
 		msg = table.concat(lines, "\n")
-	elseif actionId == "party" then
-		-- 押すたびに、仲間を加える（DebugData.Party）／全員外すを切り替える
-		local list = S.Party.list(player)
-		if #list > 0 then
-			for i = #list, 1, -1 do
-				S.Party.remove(player, list[i].Id)
-			end
-			msg = "仲間を全員外した。"
-		else
-			local names = {}
-			for _, id in ipairs(DebugData.Party or {}) do
-				if S.Party.add(player, id) then
-					local def = S.PlayerData.db.actors[id]
-					table.insert(names, def and def.Name or id)
-				end
-			end
-			msg = #names > 0 and (table.concat(names, "・") .. "が仲間になった！")
-				or "加えられる仲間がいない。"
-		end
 	elseif actionId == "rich" then
 		local rich = DebugData.Rich or { Gold = 1000, Items = {} }
 		S.PlayerData.setGold(player, player:GetAttribute("Gold") + (rich.Gold or 0))
 		local got = { ("%dG"):format(rich.Gold or 0) }
 		for id, n in pairs(rich.Items or {}) do
 			S.PlayerData.addItem(player, id, n)
-			local _, def = S.PlayerData.db.find(id)
-			table.insert(got, ("%s %d 個"):format(def and def.Name or id, S.PlayerData.itemCount(player, id)))
+			table.insert(got, ("%s %d 個"):format(nameOf(id), S.PlayerData.itemCount(player, id)))
 		end
 		msg = ("%s をもらった！"):format(table.concat(got, "・"))
+	elseif actionId == "member" and typeof(arg) == "string" then
+		if S.Party.has(player, arg) then
+			S.Party.remove(player, arg)
+			msg = ("%sが仲間から外れた。"):format(nameOf(arg))
+		else
+			local ok, why = S.Party.add(player, arg)
+			if ok then
+				msg = ("%sが仲間になった！"):format(nameOf(arg))
+			elseif why == "full" then
+				msg = "パーティがいっぱいで加えられない。"
+			else
+				return false
+			end
+		end
+	elseif actionId == "memberLevelUp" and typeof(arg) == "string" then
+		local level = S.Party.levelUp(player, arg)
+		if not level then
+			return false
+		end
+		msg = ("%sのレベルが %d に上がった！"):format(nameOf(arg), level)
+	elseif actionId == "memberBoost" and typeof(arg) == "string" then
+		local on = S.Party.toggleBoost(player, arg)
+		if on == nil then
+			return false
+		end
+		msg = on and ("%sが最強になった！"):format(nameOf(arg))
+			or ("%sの最強をやめた。"):format(nameOf(arg))
+	elseif actionId == "memberHeal" and typeof(arg) == "string" then
+		if not S.Party.heal(player, arg) then
+			return false
+		end
+		msg = ("%sのHPとMPが全回復した！"):format(nameOf(arg))
+	elseif actionId == "partyClear" then
+		local list = S.Party.list(player)
+		for i = #list, 1, -1 do
+			S.Party.remove(player, list[i].Id)
+		end
+		msg = "仲間を全員外した。"
+	elseif actionId == "give" and typeof(arg) == "string" then
+		if not DB.find(arg) then
+			return false
+		end
+		if S.PlayerData.addItem(player, arg, 1) == 0 then
+			msg = ("%sはもう持てない。"):format(nameOf(arg))
+		else
+			msg = ("%sをもらった！（%d 個）"):format(nameOf(arg), S.PlayerData.itemCount(player, arg))
+		end
+	elseif actionId == "reviveEnemies" then
+		local n = 0
+		for _, e in ipairs(workspace:WaitForChild("Enemies"):GetChildren()) do
+			if e:GetAttribute("Defeated") then
+				S.Enemies.revive(e)
+				n += 1
+			end
+		end
+		msg = ("倒された敵 %d 体を復活させた。"):format(n)
+	elseif actionId == "noEncounter" then
+		local on = not player:GetAttribute("DebugNoEncounter")
+		player:SetAttribute("DebugNoEncounter", on)
+		msg = on
+				and "敵と戦わないようにした。\n（追ってこない・触れても戦闘にならない）"
+			or "敵と戦うようにもどした。"
+	elseif actionId == "warp" and typeof(arg) == "string" then
+		if not S.Areas.resolve(arg) then
+			return false
+		end
+		task.spawn(S.Areas.warp, player, arg)
+		msg = ("%s へ移動した。"):format(arg)
 	else
 		return false
 	end
@@ -173,9 +236,12 @@ function Debug.init()
 			Debug.applyPhase(player, phaseId)
 		end
 	end)
-	DebugAction.OnServerEvent:Connect(function(player, actionId)
+	DebugAction.OnServerEvent:Connect(function(player, actionId, arg)
 		if RPG:GetAttribute("DebugEnabled") and typeof(actionId) == "string" then
-			Debug.applyAction(player, actionId)
+			if arg ~= nil and (typeof(arg) ~= "string" or #arg > 64) then
+				return
+			end
+			Debug.applyAction(player, actionId, arg)
 		end
 	end)
 end

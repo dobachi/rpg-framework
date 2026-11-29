@@ -235,9 +235,23 @@ end
 
 -- デバッグの一覧のボタンの文字（右の「強さ」の列）
 function actions.debugButtonText(actionId)
+	UI.DebugPanel.open("chars", require(ReplicatedStorage.RPG.Lib.GameDB).leader) -- 主人公の操作
 	task.wait(0.2)
 	local b = gui.DebugPanel.Actions:FindFirstChild(actionId)
-	return b and b.Text
+	local text = b and b.Text
+	gui.DebugPanel.Visible = false
+	return text
+end
+-- デバッグメニューの分類を開いて、右の一覧を返す（close = true なら閉じる）
+function actions.debugOpen(category, char)
+	if category == nil then
+		gui.DebugPanel.Visible = false
+		task.wait(0.2)
+		return UI.DebugPanel.state()
+	end
+	UI.DebugPanel.open(category, char)
+	task.wait(0.3)
+	return UI.DebugPanel.state()
 end
 
 function actions.endingDone()
@@ -426,7 +440,9 @@ function actions.layout(scene, phone)
 	end
 	check("M3 text fits", #bad == 0, table.concat(bad, " / "))
 	if battle then
-		check("M4 touch controls", GuiService.TouchControlsEnabled == not battle.Visible)
+		-- 戦闘中とデバッグメニューを開いている間は、スティックとジャンプボタンを隠す
+		local debugOpen = gui:FindFirstChild("DebugPanel") ~= nil and gui.DebugPanel.Visible
+		check("M4 touch controls", GuiService.TouchControlsEnabled == not (battle.Visible or debugOpen))
 	end
 	check("M5 landscape", player.PlayerGui.ScreenOrientation == Enum.ScreenOrientation.LandscapeSensor)
 	return out, ("%dx%d"):format(area.X, area.Y)

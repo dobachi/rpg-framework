@@ -175,8 +175,12 @@ end
 function actions.phase(player, phaseId)
 	return S.Debug.applyPhase(player, phaseId)
 end
-function actions.debugAction(player, actionId)
-	return S.Debug.applyAction(player, actionId)
+-- デバッグの操作。arg は "actionId" か { id = actionId, arg = 引数 }
+function actions.debugAction(player, a)
+	if typeof(a) == "table" then
+		return S.Debug.applyAction(player, a.id, a.arg)
+	end
+	return S.Debug.applyAction(player, a)
 end
 -- うろつく敵を全部、家（最初の位置）に戻し、ひと休みも解く（前の検証で動かした敵が次の検証に響かないように）
 function actions.homeEnemies()
@@ -209,7 +213,7 @@ function actions.resetWorld(player)
 	end
 	actions.homeEnemies()
 	S.Battle.setCooldown(player, 0)
-	for _, name in ipairs({ "Downed", "Warping", "InEnding" }) do
+	for _, name in ipairs({ "Downed", "Warping", "InEnding", "DebugNoEncounter" }) do
 		player:SetAttribute(name, false)
 	end
 	S.PlayerData.setFrozen(player, false)

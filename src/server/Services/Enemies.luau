@@ -177,6 +177,7 @@ local function canChase(player)
 		and not player:GetAttribute("InEvent")
 		and not player:GetAttribute("InEnding")
 		and not player:GetAttribute("Downed")
+		and not player:GetAttribute("DebugNoEncounter") -- デバッグの「敵と戦わない」
 end
 
 -- いちばん近い、追いかけられるプレイヤーとその距離（横の距離だけで測る）

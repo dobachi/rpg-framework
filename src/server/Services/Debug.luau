@@ -121,6 +121,25 @@ function Debug.applyAction(player, actionId)
 		local lines = {}
 		S.PlayerData.addExp(player, player:GetAttribute("NextExp") - player:GetAttribute("Exp"), lines)
 		msg = table.concat(lines, "\n")
+	elseif actionId == "party" then
+		-- 押すたびに、仲間を加える（DebugData.Party）／全員外すを切り替える
+		local list = S.Party.list(player)
+		if #list > 0 then
+			for i = #list, 1, -1 do
+				S.Party.remove(player, list[i].Id)
+			end
+			msg = "仲間を全員外した。"
+		else
+			local names = {}
+			for _, id in ipairs(DebugData.Party or {}) do
+				if S.Party.add(player, id) then
+					local def = S.PlayerData.db.actors[id]
+					table.insert(names, def and def.Name or id)
+				end
+			end
+			msg = #names > 0 and (table.concat(names, "・") .. "が仲間になった！")
+				or "加えられる仲間がいない。"
+		end
 	elseif actionId == "rich" then
 		local rich = DebugData.Rich or { Gold = 1000, Items = {} }
 		S.PlayerData.setGold(player, player:GetAttribute("Gold") + (rich.Gold or 0))

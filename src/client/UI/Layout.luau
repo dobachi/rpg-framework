@@ -17,12 +17,34 @@ local SUB_H = 16 + CMD_ROW_H * 3 + 4 * 2 -- 呪文・道具の一覧は 3 行ぶ
 local scales = {}
 local cmdGrid
 
--- 戦闘中は詳しい HUD、フィールドでは1行バー。小さい画面でお店を開いている間はバーも隠す（所持金はお店の見出しに出ている）
+-- 戦闘中は詳しい HUD、フィールドでは左上の小さな表。メニューを開いている間と、小さい画面でお店を開いている間は表も隠す
+-- （メニューの人の一覧に HP・MP が出る。所持金はお店の見出しに出ている）
 function Layout.refreshFieldWindows()
 	local battle = U.BattleScreen.frame
 	U.Hud.panel.Visible = battle.Visible
-	U.Hud.strip.Visible = not battle.Visible and not (U.Screen.compact and U.Shop.frame.Visible)
+	local menu = U.MenuScreen and U.MenuScreen.frame
+	local talk = U.MessageWindow and U.MessageWindow.frame
+	-- 小さい画面では、会話中も隠す（会話窓に重なる）
+	U.Hud.strip.Visible = not battle.Visible
+		and not (U.Screen.compact and U.Shop.frame.Visible)
+		and not (U.Screen.compact and talk and talk.Visible)
+		and not (menu and menu.Visible)
 	U.QuestTracker.refresh()
+	Layout.placeQuest()
+end
+
+-- クエストの表示は、左上の表のすぐ下（表の高さは仲間の数と畳み方で変わる）。
+-- 小さい画面は縦が足りないので、表の右に並べる
+function Layout.placeQuest()
+	local gui = U.Screen.gui
+	local strip = U.Hud.strip
+	if U.Screen.compact then
+		local right = strip.Visible and (strip.AbsolutePosition.X + strip.AbsoluteSize.X - gui.AbsolutePosition.X) or 0
+		U.QuestTracker.frame.Position = UDim2.fromOffset(right + MARGIN, MARGIN)
+		return
+	end
+	local bottom = strip.Visible and (strip.AbsolutePosition.Y + strip.AbsoluteSize.Y - gui.AbsolutePosition.Y) or 0
+	U.QuestTracker.frame.Position = UDim2.fromOffset(16, math.max(16, bottom + 4))
 end
 
 function Layout.apply()
@@ -35,7 +57,6 @@ function Layout.apply()
 	local quest = U.QuestTracker.frame
 	local B = U.BattleScreen
 	local shop = U.Shop.frame
-	local BAR_W, BAR_H = U.Hud.BAR_W, U.Hud.BAR_H
 	local compact = size.Y < 560 or size.X < 1000
 	-- 戦闘中の HUD（詳しいほう）は左下、コマンドは右下
 	hud.AnchorPoint = Vector2.new(0, 1)
@@ -46,12 +67,10 @@ function Layout.apply()
 		local s = math.clamp(size.X / 1100, 0.5, 0.8)
 		scales[hud].Scale = math.min(s, CMD_H / 144)
 		hud.Position = UDim2.new(0, MARGIN, 1, -MARGIN)
-		-- 1行バーは画面の幅に収まる範囲で元の大きさ（スマホでも文字を小さくしすぎない）
-		local barScale = math.min(1, (size.X - MARGIN * 2) / BAR_W)
-		scales[strip].Scale = barScale
-		strip.Position = UDim2.new(0.5, 0, 0, MARGIN)
-		scales[quest].Scale = s
-		quest.Position = UDim2.new(0.5, -BAR_W / 2 * barScale, 0, MARGIN + BAR_H * barScale + 4)
+		-- 左上の表は元の大きさ（文字がもともと小さい）。クエストは表の下（placeQuest）
+		scales[strip].Scale = 1
+		strip.Position = UDim2.fromOffset(MARGIN, MARGIN)
+		scales[quest].Scale = 1 -- 表と同じ幅・小さめの文字
 		scales[B.enemyWin].Scale = s
 		B.enemyWin.Position = UDim2.fromOffset(MARGIN, MARGIN)
 		scales[U.Notice.frame].Scale = 0.8
@@ -76,8 +95,7 @@ function Layout.apply()
 			sc.Scale = 1
 		end
 		hud.Position = UDim2.new(0, 16, 1, -16)
-		strip.Position = UDim2.new(0.5, 0, 0, 16)
-		quest.Position = UDim2.new(0.5, -BAR_W / 2, 0, 16 + BAR_H + 6)
+		strip.Position = UDim2.fromOffset(16, 16)
 		B.enemyWin.Position = UDim2.fromOffset(16, 16)
 		shop.Position = UDim2.new(0.5, 0, 1, -16)
 		cmdGrid.Parent = nil
@@ -125,6 +143,8 @@ function Layout.init()
 	U.Shop.frame:GetPropertyChangedSignal("Visible"):Connect(Layout.refreshFieldWindows)
 	U.BattleScreen.frame:GetPropertyChangedSignal("Visible"):Connect(Layout.refreshFieldWindows)
 	U.Screen.gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(Layout.apply)
+	U.Hud.strip:GetPropertyChangedSignal("AbsoluteSize"):Connect(Layout.placeQuest)
+	U.MessageWindow.frame:GetPropertyChangedSignal("Visible"):Connect(Layout.refreshFieldWindows)
 	Layout.apply()
 end
 

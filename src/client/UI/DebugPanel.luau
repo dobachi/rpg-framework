@@ -338,10 +338,8 @@ local function refresh()
 	local enabled = RPG:GetAttribute("DebugEnabled") == true
 	-- ボタンの位置：小さい画面では右上（1行バーの下、「メニュー」ボタンの左）。それ以外の画面では右端の中ほど
 	if U.Screen.compact then
-		local barScale = U.Hud.strip:FindFirstChildOfClass("UIScale")
-		local y = 8 + U.Hud.BAR_H * (barScale and barScale.Scale or 1) + 4
 		button.AnchorPoint = Vector2.new(1, 0)
-		button.Position = UDim2.new(1, -8 - 96 - 6, 0, y)
+		button.Position = UDim2.new(1, -8 - 96 - 6, 0, 8) -- 右上、「メニュー」ボタンの左
 	else
 		button.AnchorPoint = Vector2.new(1, 0.5)
 		button.Position = UDim2.new(1, -8, 0.5, 0)

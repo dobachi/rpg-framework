@@ -170,6 +170,14 @@ end
 function actions.skipCount()
 	return UI.BattleScreen.skipCount()
 end
+-- フィールドの表（左上）の様子。collapse を渡すと畳む／戻す
+function actions.hud(collapse)
+	if collapse ~= nil then
+		UI.Hud.setCollapsed(collapse)
+	end
+	task.wait(0.3)
+	return UI.Hud.fieldState()
+end
 -- HP のバーの色の名前（ok / low / zero）
 function actions.hpColors()
 	task.wait(0.3)

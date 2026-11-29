@@ -538,11 +538,14 @@ end
 
 -- ボタンとウィンドウの位置（1行バーの下）。Layout が画面の大きさを変えたときにも呼ぶ
 function MenuScreen.refresh()
-	local barScale = U.Hud.strip:FindFirstChildOfClass("UIScale")
-	local y = 8 + U.Hud.BAR_H * (barScale and barScale.Scale or 1) + 4
+	-- ボタンは右上、メニューのウィンドウは上の端から（開いている間は左上の表を隠す）
+	local y = 8
 	MenuScreen.button.Position = UDim2.new(1, -8, 0, y)
 	MenuScreen.frame.Position = UDim2.new(0.5, 0, 0, y)
 	MenuScreen.frame.Size = UDim2.new(1, -32, 1, -(y + 8))
+	if U.Layout and U.Layout.refreshFieldWindows then
+		U.Layout.refreshFieldWindows()
+	end
 	local battle = U.BattleScreen.frame
 	MenuScreen.button.Visible = not MenuScreen.frame.Visible
 		and not battle.Visible

@@ -33,6 +33,7 @@ local TITLES = {
 	["equip:Weapon"] = "武器を選ぶ",
 	["equip:Armor"] = "防具を選ぶ",
 	status = "強さ",
+	tactics = "さくせん",
 }
 local PARAM_NAMES = { Atk = "攻撃", Def = "防御", MaxHP = "最大HP", MaxMP = "最大MP" }
 local PARAM_ORDER = { "Atk", "Def", "MaxHP", "MaxMP" }
@@ -435,8 +436,46 @@ local function statusPage()
 	end
 end
 
+-- さくせん: 仲間の一覧（いまのさくせん）。押すとその人のさくせんを選ぶ
+local function tacticsPage(id)
+	local Tactics = require(Lib:WaitForChild("Tactics"))
+	if id == nil then
+		for i, m in ipairs(U.Hud.party()) do
+			entry(
+				i,
+				"char:" .. m.Id,
+				("%s　%s"):format(m.Name, Tactics.NAMES[m.Tactic or "manual"] or ""),
+				true,
+				function()
+					MenuScreen.open("tactics@" .. m.Id)
+				end
+			)
+		end
+		if #U.Hud.party() == 0 then
+			label(1, "（仲間がいない）")
+		end
+		return
+	end
+	local current = "manual"
+	for _, m in ipairs(U.Hud.party()) do
+		if m.Id == id then
+			current = m.Tactic or "manual"
+		end
+	end
+	for i, t in ipairs(Tactics.LIST) do
+		local name = Tactics.NAMES[t] .. (t == current and "　（いま）" or "")
+		entry(i, t, name, t ~= current, function()
+			request({ action = "tactic", who = id, tactic = t })
+		end)
+	end
+end
+
 local function mainPage()
-	for i, p in ipairs({ "item", "skill", "equip", "status" }) do
+	local pages = { "item", "skill", "equip", "status" }
+	if hasParty() then
+		table.insert(pages, 4, "tactics") -- 仲間がいるときだけ
+	end
+	for i, p in ipairs(pages) do
 		entry(i, p, TITLES[p], true, function()
 			MenuScreen.open(p)
 		end)
@@ -476,6 +515,8 @@ render = function()
 		equipPage(who)
 	elseif base == "equip:Weapon" or base == "equip:Armor" then
 		slotPage(base:sub(7), who)
+	elseif base == "tactics" then
+		tacticsPage(page:find("@", 1, true) and who or nil)
 	elseif page == "status" then
 		statusPage()
 	else

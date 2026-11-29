@@ -8,6 +8,8 @@ local EnemyDefs = require(RPG:WaitForChild("Data"):WaitForChild("Enemies"))
 local BattleCalc = require(RPG:WaitForChild("Lib"):WaitForChild("BattleCalc"))
 local Effects = require(RPG.Lib:WaitForChild("Effects"))
 local AreaCalc = require(RPG.Lib:WaitForChild("AreaCalc"))
+local Tactics = require(RPG.Lib:WaitForChild("Tactics"))
+local Database = require(RPG.Lib:WaitForChild("Database"))
 local AreaDefs = RPG.Data:FindFirstChild("Areas") and require(RPG.Data.Areas) or {}
 local pickEnemySkill, enemySkill -- 敵の技（下で中身を入れる）
 local Remotes = RPG:WaitForChild("Remotes")
@@ -137,7 +139,7 @@ function Battle.start(player, enemy)
 	local actors = { { id = S.PlayerData.db.leader, name = player.DisplayName } }
 	for _, m in ipairs(S.Party.list(player)) do
 		local a = S.PlayerData.db.actors[m.Id]
-		table.insert(actors, { id = m.Id, name = a and a.Name or m.Id })
+		table.insert(actors, { id = m.Id, name = a and a.Name or m.Id, tactic = m.Tactic or "manual" })
 	end
 	battles[player] = {
 		enemy = enemy,
@@ -329,6 +331,31 @@ local function readCommands(player, bt, raw)
 	return out
 end
 
+-- さくせんの仲間は、届いたコマンドではなく、さくせんで行動を決める（Lib/Tactics）
+local function applyTactics(player, bt, cmds)
+	local alive = aliveUnits(player, bt)
+	local allies = {}
+	for _, u in ipairs(alive) do
+		table.insert(allies, { id = u.id, hp = u.hp(), maxHP = u.maxHP() })
+	end
+	for _, u in ipairs(alive) do
+		local m = not u.isLeader and S.Party.find(player, u.id)
+		local tactic = m and m.Tactic or "manual"
+		if tactic ~= "manual" then
+			local cmd = Tactics.choose(
+				tactic,
+				{ id = u.id, mp = u.mp(), skills = u.skills() },
+				allies,
+				S.PlayerData.db.skills,
+				function(def)
+					return Database.usableIn(def, "battle")
+				end
+			)
+			cmds[u.id] = cmd and parseCommand(cmd) or { kind = "attack" }
+		end
+	end
+end
+
 local function onCommand(player, raw)
 	local bt = battles[player]
 	if not bt or bt.busy then
@@ -338,6 +365,7 @@ local function onCommand(player, raw)
 	if not cmds then
 		return -- 知らないコマンドはターンを使わずに無視する
 	end
+	applyTactics(player, bt, cmds)
 	-- 呪文・道具は、使えるかを先に確かめる（使えなければターンを使わずに理由を返す）
 	for _, u in ipairs(aliveUnits(player, bt)) do
 		local c = cmds[u.id]

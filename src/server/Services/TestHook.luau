@@ -247,6 +247,11 @@ function actions.resetWorld(player)
 		player:SetAttribute(name, false)
 	end
 	S.PlayerData.setFrozen(player, false)
+	-- スポーン地点へ戻す（前の検証が終わった場所の近くの敵に捕まらないように）
+	local spawn = workspace:FindFirstChildOfClass("SpawnLocation")
+	if spawn and player.Character then
+		player.Character:PivotTo(spawn.CFrame + Vector3.new(0, 4, 0))
+	end
 	return true
 end
 -- 倒された敵をすぐ復活させる（検証の順番に左右されないように）

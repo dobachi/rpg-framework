@@ -41,7 +41,8 @@ return function(t)
 			Flags = { BridgeFixed = true },
 			Vars = { Talks = 3 },
 			SelfFlags = { ["Chest1:A"] = true },
-			Party = { { Id = "Mage", Level = 2, Exp = 5, Weapon = "", Armor = "" } },
+			Party = { { Id = "Mage", Level = 2, Exp = 5, Weapon = "", Armor = "", Tactic = "heal" } },
+			Dead = {},
 		}
 		expect.deepEqual(SaveData.sanitize(data, ctx), data)
 	end)
@@ -65,6 +66,7 @@ return function(t)
 			Vars = {},
 			SelfFlags = {},
 			Party = {},
+			Dead = {},
 		})
 	end)
 

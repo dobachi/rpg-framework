@@ -2,10 +2,11 @@
 -- パーティ（仲間）の計算（純粋な関数。単体テストあり）。決まりは docs/PARTY.md
 --   仲間の記録: { Id, Level, Exp, Weapon, Armor }（主人公は含まない。主人公の値はプレイヤーの属性）
 local Stats = require(script.Parent.Stats)
+local Tactics = require(script.Parent.Tactics)
 
 local PartyCalc = {}
 
-export type Member = { Id: string, Level: number, Exp: number, Weapon: string, Armor: string }
+export type Member = { Id: string, Level: number, Exp: number, Weapon: string, Armor: string, Tactic: string }
 
 export type Context = {
 	actors: { [string]: any }, -- 仲間になれる人（ゲームの Data/Actors）
@@ -57,6 +58,7 @@ function PartyCalc.sanitize(raw: any, ctx: Context): { Member }
 				Exp = num(m.Exp, 0, Stats.expToNext(def, level) - 1) or 0,
 				Weapon = equip(m.Weapon, "weapon"),
 				Armor = equip(m.Armor, "armor"),
+				Tactic = Tactics.valid(m.Tactic) and m.Tactic or "manual",
 			})
 		end
 	end
@@ -81,7 +83,7 @@ end
 
 -- 加わったときの記録（加わるときのレベル。装備は呼ぶ側が持ち物に入れてから付ける）
 function PartyCalc.newMember(def: any, id: string): Member
-	return { Id = id, Level = def.JoinLevel or 1, Exp = 0, Weapon = "", Armor = "" }
+	return { Id = id, Level = def.JoinLevel or 1, Exp = 0, Weapon = "", Armor = "", Tactic = "manual" }
 end
 
 -- 何人がその装備を付けているか

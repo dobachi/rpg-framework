@@ -12,6 +12,7 @@ local Lib = RPG:WaitForChild("Lib")
 local PartyCalc = require(Lib:WaitForChild("PartyCalc"))
 local Stats = require(Lib:WaitForChild("Stats"))
 local Traits = require(Lib:WaitForChild("Traits"))
+local Tactics = require(Lib:WaitForChild("Tactics"))
 local DB = require(Lib:WaitForChild("GameDB"))
 
 local Party = {}
@@ -122,6 +123,7 @@ function Party.sync(player)
 			Weapon = m.Weapon,
 			Armor = m.Armor,
 			Boost = m.Boost == true,
+			Tactic = m.Tactic or "manual", -- さくせん
 			States = S.States and S.States.names(player, m.Id) or {}, -- かかっている状態（Id → 名前）
 		})
 	end
@@ -333,6 +335,17 @@ function Party.regen(player, rate)
 	Party.sync(player)
 end
 
+-- さくせんを決める（Lib/Tactics の名前）。決められなければ false
+function Party.setTactic(player, id, tactic)
+	local m = Party.find(player, id)
+	if not m or not Tactics.valid(tactic) then
+		return false
+	end
+	m.Tactic = tactic
+	Party.sync(player)
+	return true
+end
+
 -- 仲間を探す（いなければ nil）
 function Party.find(player, id)
 	for _, m in ipairs(Party.list(player)) do
@@ -540,7 +553,10 @@ end
 function Party.export(player)
 	local out = {}
 	for _, m in ipairs(Party.list(player)) do
-		table.insert(out, { Id = m.Id, Level = m.Level, Exp = m.Exp, Weapon = m.Weapon, Armor = m.Armor })
+		table.insert(
+			out,
+			{ Id = m.Id, Level = m.Level, Exp = m.Exp, Weapon = m.Weapon, Armor = m.Armor, Tactic = m.Tactic }
+		)
 	end
 	return out
 end

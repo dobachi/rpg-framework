@@ -51,6 +51,16 @@ function FieldMenu.handle(player, req)
 			target = req.target,
 		})
 		return { ok = out.ok, text = out.ok and out.text or out.message }
+	elseif req.action == "tactic" then
+		-- さくせん: { action = "tactic", who = 仲間の Id, tactic = "heal" など }
+		if typeof(req.who) ~= "string" or #req.who > 64 or typeof(req.tactic) ~= "string" or #req.tactic > 16 then
+			return { ok = false, text = "" }
+		end
+		if not S.Party.setTactic(player, req.who, req.tactic) then
+			return { ok = false, text = "" }
+		end
+		local Tactics = require(game:GetService("ReplicatedStorage").RPG.Lib.Tactics)
+		return { ok = true, text = ("さくせんを「%s」にした。"):format(Tactics.NAMES[req.tactic]) }
 	elseif req.action == "equip" then
 		if (req.slot ~= "Weapon" and req.slot ~= "Armor") or typeof(req.id) ~= "string" or #req.id > 64 then
 			return { ok = false, text = "" }

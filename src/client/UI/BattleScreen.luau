@@ -78,10 +78,11 @@ local function currentActor()
 	return actors[turnIdx] or { id = U.Hud.leader, name = player.DisplayName }
 end
 
--- 次に選ぶ人（倒れている人は飛ばす）。いなければ nil
+-- 次に選ぶ人（倒れている人と、さくせんで自動に動く仲間は飛ばす）。いなければ nil
 local function nextAlive(from)
 	for i = from, #actors do
-		if unitInfo(actors[i].id).hp > 0 then
+		local a = actors[i]
+		if unitInfo(a.id).hp > 0 and (a.tactic == nil or a.tactic == "manual") then
 			return i
 		end
 	end
@@ -112,7 +113,13 @@ local function setCommandsEnabled(on)
 	else
 		-- 新しいターン: 最初の生きている人から選ぶ
 		chosen = {}
-		turnIdx = nextAlive(1) or 1
+		local first = nextAlive(1)
+		turnIdx = first or 1
+		if #actors > 1 and not first then
+			-- 自分で選ぶ人がいない（主人公が戦闘不能で、仲間はみなさくせん）: そのまま進める
+			busy = true
+			BattleCommand:FireServer({})
+		end
 	end
 	showTurn()
 end

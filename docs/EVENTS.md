@@ -51,7 +51,7 @@ Events.Sign = {                       -- キー（Sign）がイベントの Id�
 | `{ Gold = 100 }` | お金が 100 以上 |
 | `{ Level = 5 }` | レベルが 5 以上 |
 | `{ Quest = "GoblinHunt", State = "active" }` | クエストの状態：`none` 受注前 / `active` 進行中 / `ready` 報告待ち / `done` 完了 |
-| `{ Full = true }` / `{ NotFull = true }` | 主人公と仲間の HP と MP がみな満タン / だれかが減っている |
+| `{ Full = true }` / `{ NotFull = true }` | 主人公と仲間の HP と MP がみな満タンで、だれも状態（毒など）にかかっていない / そうでない |
 | `{ InParty = "Mage" }` / `{ NotInParty = "Mage" }` | その人が仲間にいる / いない |
 | `{ Result = 1 }` | 直前の選択肢で1番目を選んだ（`If` の中で使う） |
 

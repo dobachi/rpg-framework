@@ -136,11 +136,18 @@ function actions.setEnemyStat(_, arg)
 	def[arg.key] = arg.value
 	return old
 end
-function actions.hasState(player, id)
-	return S.States.has(player, id)
+-- 状態があるか・かける。arg は状態の Id か { id = 状態, who = 人の Id }（省くと主人公）
+function actions.hasState(player, a)
+	if typeof(a) == "table" then
+		return S.States.has(player, a.id, a.who)
+	end
+	return S.States.has(player, a)
 end
-function actions.addState(player, id)
-	return S.States.add(player, id)
+function actions.addState(player, a)
+	if typeof(a) == "table" then
+		return S.States.add(player, a.id, a.who)
+	end
+	return S.States.add(player, a)
 end
 function actions.flag(player, name)
 	return S.GameState.flag(player, name)

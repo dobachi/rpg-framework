@@ -146,9 +146,9 @@ function Abilities.use(player, kind: string, id: string, place: string, enemy: E
 			table.insert(parts, ("%sMPが %d 回復した！"):format(who, r.amount))
 			fx = fx or { kind = "heal", amount = r.amount }
 		elseif r.kind == "addState" or r.kind == "removeState" then
-			-- 状態は、いまは主人公だけ（仲間の状態は戦闘に出る段階 P2 で）
-			if S.States and ally.isLeader then
-				local line = S.States.applyResult(player, r, place)
+			-- 状態は相手の人に（主人公か仲間）
+			if S.States then
+				local line = S.States.applyResult(player, r, place, ally.id)
 				if line then
 					table.insert(parts, line)
 				end

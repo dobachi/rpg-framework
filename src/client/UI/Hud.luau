@@ -55,6 +55,19 @@ function Hud.party()
 end
 
 -- かかっている状態の名前（「　毒」など。無ければ ""）
+-- 状態の名前の表（Id → 名前）を「　毒・眠り」の形に（無ければ ""）
+function Hud.namesText(names)
+	if typeof(names) ~= "table" then
+		return ""
+	end
+	local list = {}
+	for _, n in pairs(names) do
+		table.insert(list, tostring(n))
+	end
+	table.sort(list)
+	return #list > 0 and ("　" .. table.concat(list, "・")) or ""
+end
+
 function Hud.stateText()
 	local ok, names = pcall(function()
 		return HttpService:JSONDecode(player:GetAttribute("States") or "{}")
@@ -114,8 +127,16 @@ function Hud.refresh()
 			},
 		}
 		for _, m in ipairs(members) do
-			table.insert(people, { id = m.Id, name = m.Name, hp = m.HP, maxHP = m.MaxHP, mp = m.MP, maxMP = m.MaxMP })
+			table.insert(people, {
+				id = m.Id,
+				name = m.Name .. Hud.namesText(m.States),
+				hp = m.HP,
+				maxHP = m.MaxHP,
+				mp = m.MP,
+				maxMP = m.MaxMP,
+			})
 		end
+		people[1].name ..= Hud.stateText()
 		parts.ensureBattleRows(#people)
 		for i, row in ipairs(parts.battleRowsList) do
 			local c = people[i]

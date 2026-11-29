@@ -428,7 +428,7 @@ local function statusPage()
 		label(
 			i * 2 + 1,
 			table.concat({
-				("%s　Lv %d"):format(m.Name, m.Level),
+				("%s　Lv %d%s"):format(m.Name, m.Level, U.Hud.namesText(m.States)),
 				("HP %d/%d　MP %d/%d"):format(m.HP, m.MaxHP, m.MP, m.MaxMP),
 				("攻撃 %d　防御 %d"):format(m.Atk, m.Def),
 				("武器 %s　防具 %s"):format(nameOf(m.Weapon), nameOf(m.Armor)),

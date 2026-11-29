@@ -244,9 +244,8 @@ enemySkill = function(player, def, sk, defending, log, unit)
 			unit.setHP(unit.hp() - dmg)
 			table.insert(parts, ("%sは %d のダメージを受けた！"):format(unit.name, dmg))
 			fx = fx or { kind = "hitPlayer", amount = dmg }
-		elseif (r.kind == "addState" or r.kind == "removeState") and unit.isLeader then
-			-- 状態は、いまは主人公だけ（仲間の状態は P2b）
-			local line = S.States.applyResult(player, r, "battle")
+		elseif r.kind == "addState" or r.kind == "removeState" then
+			local line = S.States.applyResult(player, r, "battle", unit.id)
 			if line then
 				table.insert(parts, line)
 			end
@@ -370,8 +369,8 @@ local function onCommand(player, raw)
 		local u = S.Party.unit(player, a.id)
 		local c = cmds[a.id]
 		if u and c and u.hp() > 0 and bt.hp > 0 then
-			-- 眠りなどで動けないとき（いまは主人公だけ）は、行動の代わりにその文章
-			local blockedText = u.isLeader and S.States.blocked(player) or nil
+			-- 眠りなどで動けないときは、行動の代わりにその文章
+			local blockedText = S.States.blocked(player, u.id)
 			if blockedText then
 				table.insert(log, blockedText)
 			elseif c.kind == "attack" then
@@ -511,13 +510,12 @@ local function onCommand(player, raw)
 		end
 	end
 
-	-- ターンの終わり：毒などのダメージと、時間で治る状態（いまは主人公だけ）
-	if player:GetAttribute("HP") > 0 then
-		local before = player:GetAttribute("HP")
-		S.States.endTurn(player, log)
+	-- ターンの終わり：毒などのダメージと、時間で治る状態（生きている人それぞれ）
+	for _, u in ipairs(aliveUnits(player, bt)) do
+		S.States.endTurn(player, log, u.id)
 		stamp(log, player)
-		if before > 0 and player:GetAttribute("HP") <= 0 then
-			table.insert(log, ("%sは力尽きた……"):format(player.DisplayName))
+		if u.hp() <= 0 then
+			table.insert(log, ("%sは力尽きた……"):format(u.name))
 			stamp(log, player)
 		end
 	end

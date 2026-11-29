@@ -65,8 +65,8 @@ function Party.has(player, id)
 	return false
 end
 
--- 仲間の能力値（レベルの値 ＋ 装備の特徴）
-function Party.stats(m)
+-- 仲間の能力値（レベルの値 ＋ 装備の特徴 ＋ 状態の特徴。player を渡すと状態も入れる）
+function Party.stats(m, player)
 	local def = DB.actors[m.Id]
 	local base = Stats.forLevel(def, m.Level)
 	-- デバッグの最強モード（仲間ごと。セーブしない）
@@ -77,7 +77,13 @@ function Party.stats(m)
 	end
 	local _, weapon = DB.find(m.Weapon)
 	local _, armor = DB.find(m.Armor)
-	local bonus = Traits.sum({ weapon, armor })
+	local defs = { weapon, armor }
+	if player and S.States then
+		for _, d in ipairs(S.States.defs(player, m.Id)) do
+			table.insert(defs, d) -- 状態の特徴（弱りで攻撃が下がるなど）
+		end
+	end
+	local bonus = Traits.sum(defs)
 	return {
 		MaxHP = base.MaxHP + bonus.MaxHP,
 		MaxMP = base.MaxMP + bonus.MaxMP,
@@ -91,7 +97,7 @@ function Party.sync(player)
 	local out = {}
 	for _, m in ipairs(Party.list(player)) do
 		local def = DB.actors[m.Id]
-		local st = Party.stats(m)
+		local st = Party.stats(m, player)
 		m.HP = math.clamp(m.HP or st.MaxHP, 0, st.MaxHP)
 		m.MP = math.clamp(m.MP or st.MaxMP, 0, st.MaxMP)
 		table.insert(out, {
@@ -109,6 +115,7 @@ function Party.sync(player)
 			Weapon = m.Weapon,
 			Armor = m.Armor,
 			Boost = m.Boost == true,
+			States = S.States and S.States.names(player, m.Id) or {}, -- かかっている状態（Id → 名前）
 		})
 	end
 	player:SetAttribute("Party", HttpService:JSONEncode(out))
@@ -233,7 +240,7 @@ function Party.unit(player, id)
 	end
 	local def = DB.actors[m.Id]
 	local function st()
-		return Party.stats(m)
+		return Party.stats(m, player)
 	end
 	return {
 		id = m.Id,
@@ -301,7 +308,7 @@ function Party.regen(player, rate)
 		return
 	end
 	for _, m in ipairs(list) do
-		local st = Party.stats(m)
+		local st = Party.stats(m, player)
 		local hp, mp = m.HP or st.MaxHP, m.MP or st.MaxMP
 		if hp < st.MaxHP then
 			m.HP = math.min(st.MaxHP, hp + math.max(1, math.floor(st.MaxHP * rate)))
@@ -346,7 +353,7 @@ function Party.toggleBoost(player, id)
 	return m.Boost
 end
 
--- 主人公と仲間の HP・MP がみな満タンか（宿屋の「疲れていなければ無料」など。条件 Full）
+-- 主人公と仲間の HP・MP がみな満タンで、だれも状態にかかっていないか（宿屋の「疲れていなければ無料」など。条件 Full）
 function Party.allFull(player)
 	if
 		player:GetAttribute("HP") < player:GetAttribute("MaxHP")
@@ -354,9 +361,16 @@ function Party.allFull(player)
 	then
 		return false
 	end
+	-- 状態（毒など）にかかっている人がいても「満タン」ではない
+	if S.States and next(S.States.names(player, nil)) ~= nil then
+		return false
+	end
 	for _, m in ipairs(Party.list(player)) do
-		local st = Party.stats(m)
+		local st = Party.stats(m, player)
 		if (m.HP or st.MaxHP) < st.MaxHP or (m.MP or st.MaxMP) < st.MaxMP then
+			return false
+		end
+		if S.States and next(S.States.names(player, m.Id)) ~= nil then
 			return false
 		end
 	end
@@ -379,6 +393,9 @@ function Party.remove(player, id)
 	for i, m in ipairs(list) do
 		if m.Id == id then
 			table.remove(list, i)
+			if S.States then
+				S.States.clear(player, id) -- 外れたら状態も治る
+			end
 			Party.sync(player)
 			return true
 		end

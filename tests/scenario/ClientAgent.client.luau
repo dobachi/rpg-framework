@@ -166,6 +166,20 @@ end
 function actions.battleView()
 	return UI.BattleCamera.state()
 end
+-- 戦闘の場所を試しに作って、できたか（部品の数）を返し、片づける
+function actions.tryStage(id)
+	local st = UI.BattleStage.enter(id, nil)
+	local n = 0
+	if st then
+		for _, d in ipairs(st.model:GetDescendants()) do
+			if d:IsA("BasePart") then
+				n += 1
+			end
+		end
+	end
+	UI.BattleStage.leave()
+	return { built = st ~= nil, parts = n, gone = workspace:FindFirstChild("BattleStage") == nil }
+end
 
 function actions.shopVisible()
 	task.wait(0.3)

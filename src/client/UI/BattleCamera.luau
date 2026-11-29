@@ -13,7 +13,9 @@ local active = false
 local dof = nil
 local flash, topBar, bottomBar
 local home = nil -- 戦闘のカメラの位置（寄った後に戻る先）
-local target = nil -- カメラが見ている点
+local target = nil -- カメラが見ている点（敵）
+local actorPoint = nil -- 主人公の位置
+local extents = nil -- 二人の高さと位置（検証用）
 
 -- 切り替わりの演出。幕が閉じきったところで onCovered を呼び（幕の裏で画面を切り替える）、幕を開けて戻る（約 1 秒）
 function BattleCamera.transition(onCovered)
@@ -40,57 +42,74 @@ function BattleCamera.transition(onCovered)
 	topBar.Visible, bottomBar.Visible, flash.Visible = false, false, false
 end
 
--- 戦闘のカメラにする。enemy は敵のモデル（無ければ前を映す）
-function BattleCamera.start(enemy)
-	local char = player.Character
-	local root = char and char:FindFirstChild("HumanoidRootPart")
+-- 二人を映す範囲（画面の割合）。上は左右の角に窓があるだけなので画面の上端から、下は戦闘の窓（メッセージ）の上まで
+local function freeArea()
+	local gui = U.Screen.gui
+	local h = math.max(gui.AbsoluteSize.Y, 1)
+	local msg = U.BattleScreen.message
+	local bottom = msg and (msg.AbsolutePosition.Y - gui.AbsolutePosition.Y) / h or 0.72
+	return 0.02, math.clamp(bottom - 0.02, 0.3, 0.95)
+end
+
+-- 戦闘のカメラにする。enemy は敵のモデル、actor は主人公のモデル（無ければ自分のキャラクター）。
+-- 二人を横から（少し主人公側・少し上から）映し、画面の真ん中（左右）・窓のあいだ（上下）に大きく収める
+function BattleCamera.start(enemy, actor)
+	actor = actor or player.Character
+	local root = actor and (actor:FindFirstChild("HumanoidRootPart") or actor.PrimaryPart)
 	if not root then
 		return
 	end
 	local cam = workspace.CurrentCamera
-	local p = root.Position
-	local e, size
+	local acf, asize = actor:GetBoundingBox()
+	local p = acf.Position
+	local e, esize
 	if enemy and enemy.Parent then
 		local cf, ext = enemy:GetBoundingBox()
-		e, size = cf.Position, math.max(ext.X, ext.Y, ext.Z)
+		e, esize = cf.Position, ext
 	else
-		e, size = p + root.CFrame.LookVector * 10, 4
+		e, esize = p + root.CFrame.LookVector * 10, Vector3.new(4, 4, 4)
 	end
 	local flat = Vector3.new(e.X - p.X, 0, e.Z - p.Z)
 	local dir = flat.Magnitude > 0.01 and flat.Unit or root.CFrame.LookVector
 	local right = dir:Cross(Vector3.yAxis)
-	-- 横から（少し主人公側・少し上から）二人を映す。主人公は画面の左、敵は右に来る。
-	-- 二人の真ん中を見るので、上の HUD と下の戦闘の窓のあいだに収まる
-	local mid = (p + e) / 2 + dir * 0.8
-	local compact = U.Screen.compact
-	local dist = (14 + size * 1.6) * (compact and 1.3 or 1) -- 離れて映し、頭が上の HUD に隠れないようにする
-	local pos = mid + right * dist - dir * (dist * 0.35) + Vector3.yAxis * (1.5 + size * 0.25)
-	-- 二人を画面のどこに映すか（横・縦の割合）。広い画面は HUD と戦闘の窓のあいだ（真ん中）。
-	-- 小さい画面はそのあいだがほとんど無いので、空いている右上に映す
-	local sx, sy = 0.5, 0.52
-	if compact then
-		sx, sy = 0.72, 0.24
-	end
+	-- 二人の大きさ: 横は二人の端から端、縦は高いほう
+	local aw = math.max(asize.X, asize.Z)
+	local ew = math.max(esize.X, esize.Z)
+	local pairW = flat.Magnitude + (aw + ew) / 2
+	local pairH = math.max(asize.Y, esize.Y)
+	-- 二人の足もとと頭の真ん中を見る
+	local footY = math.min(p.Y - asize.Y / 2, e.Y - esize.Y / 2)
+	local mid = Vector3.new((p.X + e.X) / 2, footY + pairH / 2, (p.Z + e.Z) / 2)
+	local top, bottom = freeArea()
 	local vp = cam.ViewportSize
 	local tanV = math.tan(math.rad(cam.FieldOfView / 2))
 	local tanH = tanV * (vp.X / math.max(vp.Y, 1))
+	-- 離れる距離: 縦は映す範囲の 6 割、横は画面の 5 割に収まるように
+	local dV = pairH / (2 * tanV * (bottom - top) * 0.6)
+	local dH = pairW / (2 * tanH * 0.5)
+	local dist = math.max(dV, dH, 8)
+	local pos = mid + right * dist - dir * (dist * 0.3) + Vector3.yAxis * (dist * 0.12)
+	-- 二人を画面のどこに映すか（横・縦の割合）
+	local sx, sy = 0.5, (top + bottom) / 2
 	-- 真ん中を見る向きから、二人がその点に来るように、左右（ヨー）と上下（ピッチ）だけ回す（傾けない）
 	local look = CFrame.lookAt(pos, mid).LookVector
 	local yaw = math.atan2(-look.X, -look.Z) + math.atan((sx - 0.5) * 2 * tanH)
 	local pitch = math.asin(math.clamp(look.Y, -1, 1)) - math.atan((0.5 - sy) * 2 * tanV)
 	home = CFrame.new(pos) * CFrame.fromEulerAnglesYXZ(pitch, yaw, 0)
 	target = e
+	actorPoint = p
+	extents = { actor = asize.Y, enemy = esize.Y, actorPos = p, enemyPos = e }
 	cam.CameraType = Enum.CameraType.Scriptable
 	cam.CFrame = home
 	if not dof then
 		dof = Instance.new("DepthOfFieldEffect")
 		dof.Name = "BattleBlur"
 		dof.NearIntensity = 0
-		dof.FarIntensity = 0.7
-		dof.InFocusRadius = 10 + size
+		dof.FarIntensity = 0.5
 		dof.Parent = Lighting
 	end
-	dof.FocusDistance = (home.Position - e).Magnitude
+	dof.InFocusRadius = pairW / 2 + 6
+	dof.FocusDistance = (home.Position - mid).Magnitude
 	active = true
 end
 
@@ -115,7 +134,7 @@ end
 -- 元のカメラに戻す
 function BattleCamera.stop()
 	active = false
-	home, target = nil, nil
+	home, target, actorPoint, extents = nil, nil, nil, nil
 	if dof then
 		dof:Destroy()
 		dof = nil
@@ -126,41 +145,64 @@ function BattleCamera.stop()
 	end
 end
 
--- いまの様子（検証用）: カメラの種類・敵の方を向いているか（向きの内積）・ぼかし・
--- 敵の位置が画面の中にあるか、戦闘の窓や HUD に隠れていないか
-function BattleCamera.state()
+-- 画面上の位置（画面の割合）と、隠している窓の名前（隠れていなければ false）
+local function project(worldPos)
 	local cam = workspace.CurrentCamera
-	local onScreen, hidden = false, false :: any
-	local point = Vector2.zero
-	if target then
-		local v, inView = cam:WorldToViewportPoint(target)
-		onScreen = inView
-		local gui = U.Screen.gui
-		local pt = Vector2.new(v.X, v.Y) - gui.AbsolutePosition
-		point = Vector2.new(pt.X / gui.AbsoluteSize.X, pt.Y / gui.AbsoluteSize.Y)
-		local battle = U.BattleScreen.frame
-		for _, w in ipairs({ battle.Message, battle.Commands, battle.EnemyWin, U.Hud.panel }) do
-			if w.Visible then
-				local a, s = w.AbsolutePosition - gui.AbsolutePosition, w.AbsoluteSize
-				if pt.X >= a.X and pt.X <= a.X + s.X and pt.Y >= a.Y and pt.Y <= a.Y + s.Y then
-					hidden = w.Name
-				end
+	local gui = U.Screen.gui
+	local v, inView = cam:WorldToViewportPoint(worldPos)
+	local pt = Vector2.new(v.X, v.Y) - gui.AbsolutePosition
+	local hidden = false :: any
+	local battle = U.BattleScreen.frame
+	for _, w in ipairs({ battle.Message, battle.Commands, battle.EnemyWin, U.Hud.panel }) do
+		if w.Visible then
+			local a, s = w.AbsolutePosition - gui.AbsolutePosition, w.AbsoluteSize
+			if pt.X >= a.X and pt.X <= a.X + s.X and pt.Y >= a.Y and pt.Y <= a.Y + s.Y then
+				hidden = w.Name
 			end
 		end
 	end
+	return { x = pt.X / gui.AbsoluteSize.X, y = pt.Y / gui.AbsoluteSize.Y, onScreen = inView, hidden = hidden }
+end
+
+-- 画面の高さに対する、映っている高さの割合
+local function screenHeight(center, height)
+	local a = project(center + Vector3.new(0, height / 2, 0))
+	local b = project(center - Vector3.new(0, height / 2, 0))
+	return math.abs(b.y - a.y)
+end
+
+-- いまの様子（検証用）: カメラの種類・敵の方を向いているか（向きの内積）・ぼかし・
+-- 敵と主人公が画面のどこに映っているか、戦闘の窓や HUD に隠れていないか、大きさ・戦闘の場所
+function BattleCamera.state()
+	local cam = workspace.CurrentCamera
+	local enemy, actor = nil, nil
+	local onScreen, hidden = false, false :: any
+	local point = { x = 0, y = 0 }
 	local dot = 0
 	if target then
+		enemy = project(target)
+		onScreen, hidden, point = enemy.onScreen, enemy.hidden, { x = enemy.x, y = enemy.y }
 		dot = cam.CFrame.LookVector:Dot((target - cam.CFrame.Position).Unit)
 	end
+	if actorPoint then
+		actor = project(actorPoint)
+	end
+	local stage = U.BattleStage.current()
 	return {
 		active = active,
 		cameraType = cam.CameraType.Name,
 		lookDot = dot,
 		blur = Lighting:FindFirstChild("BattleBlur") ~= nil,
 		onScreen = onScreen,
-		hidden = hidden, -- 隠している窓の名前（隠れていなければ false）
-		point = { x = point.X, y = point.Y }, -- 敵が映っている位置（画面の割合）
+		hidden = hidden, -- 敵を隠している窓の名前（隠れていなければ false）
+		point = point, -- 敵が映っている位置（画面の割合）
+		actor = actor, -- 主人公が映っている位置と隠れているか
+		enemyHeight = extents and screenHeight(extents.enemyPos, extents.enemy) or 0,
+		actorHeight = extents and screenHeight(extents.actorPos, extents.actor) or 0,
 		roll = math.abs(cam.CFrame.RightVector.Y), -- 傾き（0 なら水平）
+		stage = stage and stage.id or nil, -- 戦っている場所（無ければ nil）
+		stageExists = workspace:FindFirstChild("BattleStage") ~= nil,
+		copies = stage and (stage.actor ~= nil and stage.enemy ~= nil) or false,
 	}
 end
 

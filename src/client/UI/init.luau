@@ -8,6 +8,7 @@ local ORDER = {
 	"Screen", -- 画面のおおもと（ScreenGui）
 	"Hud",
 	"QuestTracker",
+	"BattleStage", -- 戦闘の場所（ゲームの Stages を画面の中だけに作る）
 	"BattleCamera", -- 戦闘の切り替わりの演出・カメラ・背景のぼかし
 	"BattleScreen",
 	"Notice",

@@ -409,6 +409,7 @@ end
 local function closeBattle()
 	BattleScreen.frame.Visible = false
 	U.BattleCamera.stop() -- 元のカメラに戻す
+	U.BattleStage.leave() -- 戦闘の場所を片づける
 	U.Hud.setDisplayStats(nil)
 	closeSubMenu()
 end
@@ -552,7 +553,13 @@ function BattleScreen.init()
 				battle.Visible = true
 				Kit.setChatVisible(false)
 				GuiService.TouchControlsEnabled = false -- スティックやジャンプボタンがコマンドに重ならないように
-				U.BattleCamera.start(info.model)
+				-- 戦闘の場所を作って二人の写しを置く（作れなければフィールドのまま）
+				local stage = U.BattleStage.enter(info.stage, info.model)
+				if stage then
+					U.BattleCamera.start(stage.enemy, stage.actor)
+				else
+					U.BattleCamera.start(info.model)
+				end
 			end)
 			pushLines({ info.boss and (info.name .. "が立ちはだかった！") or (info.name .. "が現れた！") })
 			setCommandsEnabled(true)

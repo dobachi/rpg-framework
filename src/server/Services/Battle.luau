@@ -7,6 +7,8 @@ local Config = require(RPG:WaitForChild("Config"))
 local EnemyDefs = require(RPG:WaitForChild("Data"):WaitForChild("Enemies"))
 local BattleCalc = require(RPG:WaitForChild("Lib"):WaitForChild("BattleCalc"))
 local Effects = require(RPG.Lib:WaitForChild("Effects"))
+local AreaCalc = require(RPG.Lib:WaitForChild("AreaCalc"))
+local AreaDefs = RPG.Data:FindFirstChild("Areas") and require(RPG.Data.Areas) or {}
 local pickEnemySkill, enemySkill -- 敵の技（下で中身を入れる）
 local Remotes = RPG:WaitForChild("Remotes")
 local BattleStart = Remotes:WaitForChild("BattleStart")
@@ -150,7 +152,11 @@ function Battle.start(player, enemy)
 			end
 		end
 	end
+	-- 戦う場所: 敵の Stage → 敵がいる地域の Stage → いつもの場所
+	local area = AreaCalc.find(AreaDefs, enemy:GetPivot().Position)
+	local stage = def.Stage or (area and area.Stage) or Config.BattleStage
 	BattleStart:FireClient(player, {
+		stage = stage, -- 戦う場所（ゲームの Stages の名前）
 		name = def.DisplayName,
 		hp = def.MaxHP,
 		maxHP = def.MaxHP,

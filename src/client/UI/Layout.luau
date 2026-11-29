@@ -34,12 +34,14 @@ function Layout.apply()
 	local shop = U.Shop.frame
 	local BAR_W, BAR_H = U.Hud.BAR_W, U.Hud.BAR_H
 	local compact = size.Y < 560 or size.X < 1000
+	-- 戦闘中の HUD（詳しいほう）は右上、敵の名前は左上。真ん中は主人公と敵を映すためにあけておく
+	hud.AnchorPoint = Vector2.new(1, 0)
 	U.Screen.compact = compact
 	if compact then
 		-- 縮小率: 戦闘中に HUD（高さ144）がコマンド欄の上に収まり、幅も足りる範囲でなるべく大きく
 		local s = math.clamp(math.min((size.Y - CMD_H - MARGIN * 3) / 144, size.X / 1100), 0.5, 0.8)
 		scales[hud].Scale = s
-		hud.Position = UDim2.new(0.5, 0, 0, MARGIN)
+		hud.Position = UDim2.new(1, -MARGIN, 0, MARGIN)
 		-- 1行バーは画面の幅に収まる範囲で元の大きさ（スマホでも文字を小さくしすぎない）
 		local barScale = math.min(1, (size.X - MARGIN * 2) / BAR_W)
 		scales[strip].Scale = barScale
@@ -65,7 +67,7 @@ function Layout.apply()
 		for _, sc in pairs(scales) do
 			sc.Scale = 1
 		end
-		hud.Position = UDim2.new(0.5, 0, 0, 16)
+		hud.Position = UDim2.new(1, -16, 0, 16)
 		strip.Position = UDim2.new(0.5, 0, 0, 16)
 		quest.Position = UDim2.new(0.5, -BAR_W / 2, 0, 16 + BAR_H + 6)
 		B.enemyWin.Position = UDim2.fromOffset(16, 16)

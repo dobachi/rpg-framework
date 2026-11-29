@@ -9,6 +9,7 @@ export type Area = {
 	Size: Vector3,
 	Spawn: Vector3?,
 	Points: { [string]: Vector3 }?,
+	Stage: string?, -- ここで戦うときの場所
 }
 
 -- その位置の地域（重なるときはリストの前のもの）。どこでもなければ nil

@@ -1,6 +1,6 @@
 --!strict
 -- 主人公の能力値・経験値・覚えている技の計算（純粋な関数。単体テストあり）
--- actor はゲームの Data/Actor（Base・Growth・ExpCurve・Skills）
+-- actor はゲームの Data/Actors の一人分（Base・Growth・ExpCurve・Skills）
 local Stats = {}
 
 export type BaseStats = { MaxHP: number, MaxMP: number, Atk: number, Def: number }

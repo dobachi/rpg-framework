@@ -66,6 +66,9 @@ local function stateFor(player, eventId): Conditions.State
 		result = function()
 			return nil
 		end,
+		inParty = function(id)
+			return S.Party.has(player, id)
+		end,
 		full = function()
 			return player:GetAttribute("HP") >= player:GetAttribute("MaxHP")
 				and player:GetAttribute("MP") >= player:GetAttribute("MaxMP")
@@ -244,6 +247,12 @@ local function makeCtx(player, eventId, def): Interpreter.Ctx
 		end,
 		setRespawn = function(target)
 			S.Areas.setRespawn(player, target)
+		end,
+		addMember = function(id)
+			return (S.Party.add(player, id))
+		end,
+		removeMember = function(id)
+			return S.Party.remove(player, id)
 		end,
 		ending = function()
 			if not player:GetAttribute("Cleared") then

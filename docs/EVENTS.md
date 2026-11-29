@@ -52,6 +52,7 @@ Events.Sign = {                       -- キー（Sign）がイベントの Id�
 | `{ Level = 5 }` | レベルが 5 以上 |
 | `{ Quest = "GoblinHunt", State = "active" }` | クエストの状態：`none` 受注前 / `active` 進行中 / `ready` 報告待ち / `done` 完了 |
 | `{ Full = true }` / `{ NotFull = true }` | HP と MP が満タン / どちらかが減っている |
+| `{ InParty = "Mage" }` / `{ NotInParty = "Mage" }` | その人が仲間にいる / いない |
 | `{ Result = 1 }` | 直前の選択肢で1番目を選んだ（`If` の中で使う） |
 
 書き間違えた条件（知らないキー）は「満たさない」になる。
@@ -82,6 +83,8 @@ Events.Sign = {                       -- キー（Sign）がイベントの Id�
 | `{ Wait = 1 }` | 秒数だけ待つ（10 秒まで） |
 | `{ Warp = "Village" }` / `{ Warp = "Village.Inn" }` | 地域の出発点・名前を付けた場所へ移動（画面を暗くしてから移す） |
 | `{ SetRespawn = "Village.Inn" }` | 全滅したときに戻る場所を決める（セーブする） |
+| `{ AddMember = "Mage" }` | 仲間に加える（Data/Actors の Id）。満員・もういる・知らない Id なら加えず `Result = 0` |
+| `{ RemoveMember = "Mage" }` | 仲間から外す（装備は持ち物に残る）。いなければ `Result = 0` |
 
 知らないコマンド（書き間違い）があると、そこでイベントを終え、Studio の出力に警告を出す。
 

@@ -2,6 +2,7 @@
 -- セーブデータの補正（純粋な関数。単体テストあり）
 -- 読み込んだデータの型や範囲がおかしくても、遊べる値に直して返す
 local Inventory = require(script.Parent.Inventory)
+local PartyCalc = require(script.Parent.PartyCalc)
 
 local SaveData = {}
 
@@ -21,6 +22,7 @@ export type Clean = {
 	Flags: { [string]: boolean }, -- シナリオのフラグ（ON のものだけ）
 	Vars: { [string]: number }, -- シナリオの変数
 	SelfFlags: { [string]: boolean }, -- イベントごとのセルフフラグ（キーは "イベントId:A"）
+	Party: { PartyCalc.Member }, -- 仲間（主人公を除く。古いセーブは空）
 }
 
 export type Context = {
@@ -29,6 +31,9 @@ export type Context = {
 	maxOf: (id: string) -> number, -- 持てる数
 	quests: { { Count: number } }, -- 上から順のクエスト
 	legacyHerbs: string?, -- 古いセーブの Herbs（数）を、この道具の数として読む
+	actors: { [string]: any }?, -- 主人公と仲間（無ければ仲間は読まない）
+	leader: string?, -- 主人公の Id
+	partyMax: number?, -- 仲間の数の上限（主人公を除く）
 }
 
 local QUEST_STATES = { none = true, active = true, ready = true }
@@ -107,6 +112,24 @@ function SaveData.sanitize(data: any, ctx: Context): Clean
 	end
 	local weapon = equip(data.Weapon, "weapon")
 	local armor = equip(data.Armor ~= nil and data.Armor or data.Shield, "armor")
+	-- 仲間。装備は、主人公が付けている分を除いて持ち物に残っているときだけ
+	local party = {}
+	if ctx.actors then
+		local used = {}
+		for _, id in ipairs({ weapon, armor }) do
+			if id ~= "" then
+				used[id] = (used[id] or 0) + 1
+			end
+		end
+		party = PartyCalc.sanitize(data.Party, {
+			actors = ctx.actors,
+			leader = ctx.leader or "",
+			max = ctx.partyMax or 3,
+			find = ctx.find,
+			inventory = inv,
+			used = used,
+		})
+	end
 	local questIndex = num(data.QuestIndex, 1, #ctx.quests + 1) or 1
 	local quest = ctx.quests[questIndex]
 	local state = QUEST_STATES[data.QuestState] and data.QuestState or "none"
@@ -129,6 +152,7 @@ function SaveData.sanitize(data: any, ctx: Context): Clean
 		Flags = cleanFlags(data.Flags),
 		Vars = cleanVars(data.Vars),
 		SelfFlags = cleanFlags(data.SelfFlags),
+		Party = party,
 	}
 end
 

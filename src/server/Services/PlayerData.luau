@@ -66,6 +66,7 @@ function PlayerData.setup(player)
 	player:SetAttribute("Respawn", "") -- 全滅したときに戻る場所（Data/Areas の "Id.地点"。"" ならスポーン地点）
 	S.GameState.reset(player)
 	S.Events.forget(player)
+	S.Party.reset(player)
 
 	local old = player:FindFirstChild("leaderstats")
 	if old then
@@ -128,6 +129,7 @@ function PlayerData.removeItem(player, id, n)
 			player:SetAttribute(slot, "")
 		end
 	end
+	S.Party.onItemRemoved(player, id) -- 足りなくなった装備を仲間から外す
 	PlayerData.syncInventory(player)
 	PlayerData.recalc(player)
 	return true
@@ -141,7 +143,9 @@ function PlayerData.equip(player, slot, id)
 		if kind ~= want then
 			return false
 		end
-		if PlayerData.itemCount(player, id) == 0 then
+		-- 持ち物はパーティで一つ。仲間が付けている分は使えない
+		local others = S.Party.equippedCount(player, id) - (player:GetAttribute(slot) == id and 1 or 0)
+		if PlayerData.itemCount(player, id) <= others then
 			return false
 		end
 	end
@@ -247,6 +251,9 @@ local saveContext = {
 	maxOf = DB.maxOf,
 	quests = Quests,
 	legacyHerbs = Config.LegacyHerbsItem, -- 古いセーブの Herbs（数）を、この道具として読む
+	actors = DB.actors,
+	leader = DB.leader,
+	partyMax = math.max(0, (Config.PartyMax or 4) - 1),
 }
 
 -- 保存データをプレイヤーに反映する。おかしな値は SaveData.sanitize が範囲内に直す
@@ -276,6 +283,7 @@ function PlayerData.apply(player, data)
 	player:SetAttribute("Cleared", d.Cleared)
 	S.GameState.load(player, d)
 	S.Events.forget(player)
+	S.Party.load(player, d.Party)
 	syncLeaderstats(player)
 end
 
@@ -308,6 +316,7 @@ function PlayerData.save(player)
 	end
 	local data = S.SaveService.Snapshot(player)
 	data.Inventory = table.clone(PlayerData.inventory(player))
+	data.Party = S.Party.export(player)
 	for k, v in pairs(S.GameState.export(player)) do
 		data[k] = v -- フラグ・変数・セルフフラグ
 	end

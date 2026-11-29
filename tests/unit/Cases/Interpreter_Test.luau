@@ -105,6 +105,14 @@ return function(t)
 			setRespawn = function(target)
 				table.insert(log, "respawn:" .. target)
 			end,
+			addMember = function(id)
+				table.insert(log, "add:" .. id)
+				return id ~= "Full"
+			end,
+			removeMember = function(id)
+				table.insert(log, "remove:" .. id)
+				return id == "Mage"
+			end,
 			wait = function(s)
 				table.insert(log, "wait:" .. s)
 			end,
@@ -249,6 +257,27 @@ return function(t)
 			"wait:1",
 			"warp:Town.Gate",
 			"respawn:Town.Inn",
+		})
+	end)
+
+	-- 仲間に加える・外す。できたかどうかが Result に入る
+	t.test("adds and removes members with a result", function()
+		local ctx = makeCtx()
+		Interpreter.run({
+			{ AddMember = "Mage" },
+			{ If = { { Result = 1 } }, Then = { { Text = "joined" } } },
+			{ AddMember = "Full" },
+			{ If = { { Result = 0 } }, Then = { { Text = "full" } } },
+			{ RemoveMember = "Ghost" },
+			{ If = { { Result = 0 } }, Then = { { Text = "none" } } },
+		}, ctx)
+		expect.deepEqual(ctx.log, {
+			"add:Mage",
+			"text:nil:joined",
+			"add:Full",
+			"text:nil:full",
+			"remove:Ghost",
+			"text:nil:none",
 		})
 	end)
 end

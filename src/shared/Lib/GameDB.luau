@@ -1,4 +1,5 @@
--- ゲームのデータベース（Data/ の Actor・Items・Weapons・Armors・Skills・States）を読み込んで返す。
+-- ゲームのデータベース（Data/ の Actors・Items・Weapons・Armors・Skills・States）を読み込んで返す。
+-- db.actors は主人公と仲間（Id → 定義）、db.leader は主人公の Id（Config.LeaderActor）、db.actor は主人公の定義
 -- サーバーとクライアントの両方から使う。表をまたいで Id が重なっていたら警告する
 local Database = require(script.Parent.Database)
 
@@ -16,7 +17,12 @@ local db = Database.build({
 	Skills = optional("Skills"),
 	States = optional("States"),
 }) :: any
-db.actor = require(Data:WaitForChild("Actor"))
+-- 主人公と仲間
+local Config = require(script.Parent.Parent:WaitForChild("Config"))
+db.leader = Config.LeaderActor or "Hero"
+db.actors = require(Data:WaitForChild("Actors"))
+db.actor = db.actors[db.leader]
+assert(db.actor, ("[GameDB] 主人公 %s が Data/Actors に無い"):format(db.leader))
 
 for _, id in ipairs(db.duplicates) do
 	warn(

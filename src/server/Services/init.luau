@@ -9,6 +9,7 @@ local ORDER = {
 	"SaveService",
 	"GameState", -- フラグ・変数・セルフフラグ
 	"PlayerData",
+	"Party", -- 仲間（顔ぶれ・加える・外す。docs/PARTY.md）
 	"Areas", -- 地域（名前・移動・全滅したときに戻る場所）
 	"States", -- 状態（毒・眠りなど）
 	"Abilities", -- 技と道具を使う（戦闘・フィールド）

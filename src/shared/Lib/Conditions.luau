@@ -13,6 +13,7 @@
 --   { Quest = "Id", State = "…" }     クエストの状態が none（受注前）/ active（進行中）/ ready（報告待ち）/ done（完了）
 --   { Result = n }                    直前の選択肢で n 番目を選んだ（お金を取るコマンドの後は、取れたら 1・足りなければ 0）
 --   { Full = true } / { NotFull = true }  HP と MP が満タン／どちらかが減っている
+--   { InParty = "Id" } / { NotInParty = "Id" }  その人が仲間にいる／いない
 -- 知らない条件は「満たさない」とみなす（書き間違いで勝手に進まないように）
 local Conditions = {}
 
@@ -27,6 +28,7 @@ export type State = {
 	questState: (id: string) -> string,
 	result: () -> number?,
 	full: () -> boolean,
+	inParty: ((id: string) -> boolean)?,
 }
 
 export type Condition = { [string]: any }
@@ -57,6 +59,10 @@ local function one(c: Condition, s: State): boolean
 		return s.level() >= c.Level
 	elseif c.Quest ~= nil then
 		return s.questState(c.Quest) == c.State
+	elseif c.InParty ~= nil then
+		return s.inParty ~= nil and s.inParty(c.InParty)
+	elseif c.NotInParty ~= nil then
+		return s.inParty ~= nil and not s.inParty(c.NotInParty)
 	elseif c.Result ~= nil then
 		return s.result() == c.Result
 	elseif c.Full ~= nil then

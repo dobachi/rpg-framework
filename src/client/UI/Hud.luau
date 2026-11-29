@@ -35,6 +35,18 @@ function Hud.inventory()
 	return (ok and typeof(inv) == "table") and inv or {}
 end
 
+-- 仲間（主人公を除く）。属性 Party（JSON）の中身: { Id, Name, Level, HP, MaxHP, MP, MaxMP, Atk, Def, Weapon, Armor, … } の配列
+function Hud.party()
+	local raw = player:GetAttribute("Party")
+	if typeof(raw) ~= "string" then
+		return {}
+	end
+	local ok, list = pcall(function()
+		return HttpService:JSONDecode(raw)
+	end)
+	return (ok and typeof(list) == "table") and list or {}
+end
+
 -- かかっている状態の名前（「　毒」など。無ければ ""）
 function Hud.stateText()
 	local ok, names = pcall(function()

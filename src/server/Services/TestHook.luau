@@ -55,6 +55,23 @@ end
 function actions.equip(player, arg)
 	return S.PlayerData.equip(player, arg.slot, arg.id)
 end
+-- 仲間: 顔ぶれ（セーブに入れる形）・加える・外す・人数の上限を変える（前の値を返す）
+function actions.party(player)
+	return S.Party.export(player)
+end
+function actions.addMember(player, id)
+	local ok, why = S.Party.add(player, id)
+	return { ok = ok, why = why }
+end
+function actions.removeMember(player, id)
+	return S.Party.remove(player, id)
+end
+function actions.setPartyMax(_, n)
+	local Config = require(game:GetService("ReplicatedStorage").RPG.Config)
+	local old = Config.PartyMax
+	Config.PartyMax = n
+	return old
+end
 function actions.saveRaw(player, data)
 	return S.SaveService.Save(player.UserId, data)
 end

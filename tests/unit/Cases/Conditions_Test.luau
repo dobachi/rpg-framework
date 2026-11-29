@@ -34,6 +34,9 @@ return function(t)
 			full = function()
 				return true
 			end,
+			inParty = function(id)
+				return id == "Mage"
+			end,
 		}
 	end
 	local function ok(conds)
@@ -104,6 +107,14 @@ return function(t)
 	t.test("full and not-full", function()
 		expect.truthy(ok({ { Full = true } }))
 		expect.falsy(ok({ { NotFull = true } }))
+	end)
+
+	-- 仲間にいる・いない
+	t.test("in party and not in party", function()
+		expect.truthy(ok({ { InParty = "Mage" } }))
+		expect.falsy(ok({ { InParty = "Priest" } }))
+		expect.truthy(ok({ { NotInParty = "Priest" } }))
+		expect.falsy(ok({ { NotInParty = "Mage" } }))
 	end)
 
 	-- すべて満たすときだけ true（AND）

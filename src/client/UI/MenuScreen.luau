@@ -300,6 +300,19 @@ local function statusPage()
 			("お金 %d G"):format(a("Gold")),
 		}, "\n")
 	)
+	-- 仲間（属性 Party）
+	for i, m in ipairs(U.Hud.party()) do
+		label(i * 2, "")
+		label(
+			i * 2 + 1,
+			table.concat({
+				("%s　Lv %d"):format(m.Name, m.Level),
+				("HP %d/%d　MP %d/%d"):format(m.HP, m.MaxHP, m.MP, m.MaxMP),
+				("攻撃 %d　防御 %d"):format(m.Atk, m.Def),
+				("武器 %s　防具 %s"):format(nameOf(m.Weapon), nameOf(m.Armor)),
+			}, "\n")
+		)
+	end
 end
 
 local function mainPage()

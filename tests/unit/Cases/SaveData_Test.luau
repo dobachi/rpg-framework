@@ -15,6 +15,12 @@ return function(t)
 		maxOf = db.maxOf,
 		quests = { { Count = 3 }, { Count = 1 } },
 		legacyHerbs = "Herb",
+		actors = {
+			Hero = { ExpCurve = { Base = 10, Power = 1 } },
+			Mage = { ExpCurve = { Base = 10, Power = 1 } },
+		},
+		leader = "Hero",
+		partyMax = 3,
 	}
 
 	-- 正しいデータは、そのまま返る
@@ -35,6 +41,7 @@ return function(t)
 			Flags = { BridgeFixed = true },
 			Vars = { Talks = 3 },
 			SelfFlags = { ["Chest1:A"] = true },
+			Party = { { Id = "Mage", Level = 2, Exp = 5, Weapon = "", Armor = "" } },
 		}
 		expect.deepEqual(SaveData.sanitize(data, ctx), data)
 	end)
@@ -57,6 +64,7 @@ return function(t)
 			Flags = {},
 			Vars = {},
 			SelfFlags = {},
+			Party = {},
 		})
 	end)
 
@@ -85,6 +93,20 @@ return function(t)
 	end)
 
 	-- 古いセーブ（Herbs・Weapon・Shield）は、持ち物と装備に直す
+	-- 仲間: 古いセーブは仲間なし。主人公が使っている装備は仲間に付けない
+	t.test("reads the party", function()
+		expect.equal(#SaveData.sanitize({ Level = 2 }, ctx).Party, 0)
+		local d = SaveData.sanitize({
+			Inventory = { Sword = 1 },
+			Weapon = "Sword",
+			Party = { { Id = "Mage", Level = 4, Weapon = "Sword" }, { Id = "Ghost" } },
+		}, ctx)
+		expect.equal(#d.Party, 1)
+		expect.equal(d.Party[1].Id, "Mage")
+		expect.equal(d.Party[1].Level, 4)
+		expect.equal(d.Party[1].Weapon, "")
+	end)
+
 	t.test("migrates old saves", function()
 		local d = SaveData.sanitize({ Herbs = 3, Weapon = "Sword", Shield = "Shield" }, ctx)
 		expect.deepEqual(d.Inventory, { Herb = 3, Sword = 1, Shield = 1 })

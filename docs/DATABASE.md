@@ -5,7 +5,7 @@
 
 | ファイル | 中身 |
 |---|---|
-| `Actor.luau` | 主人公：レベル1の能力値・レベルごとの増え方・経験値の曲線・覚える技 |
+| `Actors.luau` | 主人公と仲間：レベル1の能力値・レベルごとの増え方・経験値の曲線・覚える技・加わるときのレベルと装備 |
 | `Skills.luau` | 技・呪文（主人公も敵も使う） |
 | `Items.luau` | 道具（使うもの） |
 | `Weapons.luau`・`Armors.luau` | 武器・防具 |
@@ -18,16 +18,28 @@
 
 道具・武器・防具の Id は、表をまたいで重ならないようにする（持ち物は同じ表に入るため。重なると起動時に警告が出る）。
 
-## 主人公（Actor）
+## 主人公と仲間（Actors）
+
+キーが Id。主人公の Id は `Config.LeaderActor`。仲間はイベントの `AddMember` で加わる（決まりは `PARTY.md`）。
 
 ```lua
 return {
-	Base = { MaxHP = 30, MaxMP = 10, Atk = 9, Def = 3 },   -- レベル1
-	Growth = { MaxHP = 6, MaxMP = 2, Atk = 2, Def = 1 },   -- レベルが1上がるごとに足す
-	ExpCurve = { Base = 10, Power = 1.5 },                -- 次のレベルまで = floor(Base × レベル ^ Power)
-	Skills = { { Level = 1, Skill = "Fire" }, { Level = 3, Skill = "Heal" } },  -- 覚える技
+	Hero = {
+		Base = { MaxHP = 30, MaxMP = 10, Atk = 9, Def = 3 },   -- レベル1
+		Growth = { MaxHP = 6, MaxMP = 2, Atk = 2, Def = 1 },   -- レベルが1上がるごとに足す
+		ExpCurve = { Base = 10, Power = 1.5 },                -- 次のレベルまで = floor(Base × レベル ^ Power)
+		Skills = { { Level = 1, Skill = "Fire" }, { Level = 3, Skill = "Heal" } },  -- 覚える技
+	},
+	Warrior = {
+		Name = "見習い戦士",       -- 仲間の名前（主人公はプレイヤーの名前）
+		Base = { … }, Growth = { … }, ExpCurve = { … },
+		JoinLevel = 2,            -- 加わったときのレベル
+		Weapon = "CopperSword",   -- 加わったときの装備（パーティの持ち物に足して付ける）
+	},
 }
 ```
+
+`Config.PartyMax` がパーティの人数の上限（主人公を含む。初めは 4）。
 
 ## 技・呪文（Skills）
 

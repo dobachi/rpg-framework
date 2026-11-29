@@ -42,13 +42,23 @@ function BattleCamera.transition(onCovered)
 	topBar.Visible, bottomBar.Visible, flash.Visible = false, false, false
 end
 
--- 二人を映す範囲（画面の割合）。上は左右の角に窓があるだけなので画面の上端から、下は戦闘の窓（メッセージ）の上まで
+-- 二人を映す範囲（画面の割合）。上の窓（敵の名前・メッセージ）の下から、下の窓（ステータス・コマンド）の上まで
 local function freeArea()
 	local gui = U.Screen.gui
-	local h = math.max(gui.AbsoluteSize.Y, 1)
-	local msg = U.BattleScreen.message
-	local bottom = msg and (msg.AbsolutePosition.Y - gui.AbsolutePosition.Y) / h or 0.72
-	return 0.02, math.clamp(bottom - 0.02, 0.3, 0.95)
+	local y0, h = gui.AbsolutePosition.Y, math.max(gui.AbsoluteSize.Y, 1)
+	local B = U.BattleScreen
+	local top, bottom = 0, h
+	for _, w in ipairs({ B.message, B.enemyWin }) do
+		top = math.max(top, w.AbsolutePosition.Y + w.AbsoluteSize.Y - y0)
+	end
+	for _, w in ipairs({ B.commands, U.Hud.panel }) do
+		bottom = math.min(bottom, w.AbsolutePosition.Y - y0)
+	end
+	top, bottom = top / h + 0.01, bottom / h - 0.01
+	if bottom - top < 0.25 then -- 窓が大きすぎる画面では、窓に少し重なっても真ん中に映す
+		top, bottom = 0.2, 0.75
+	end
+	return top, bottom
 end
 
 -- 戦闘のカメラにする。enemy は敵のモデル、actor は主人公のモデル（無ければ自分のキャラクター）。
@@ -200,6 +210,7 @@ function BattleCamera.state()
 		enemyHeight = extents and screenHeight(extents.enemyPos, extents.enemy) or 0,
 		actorHeight = extents and screenHeight(extents.actorPos, extents.actor) or 0,
 		roll = math.abs(cam.CFrame.RightVector.Y), -- 傾き（0 なら水平）
+		compact = U.Screen.compact == true, -- 小さい画面の配置か
 		stage = stage and stage.id or nil, -- 戦っている場所（無ければ nil）
 		stageExists = workspace:FindFirstChild("BattleStage") ~= nil,
 		copies = stage and (stage.actor ~= nil and stage.enemy ~= nil) or false,

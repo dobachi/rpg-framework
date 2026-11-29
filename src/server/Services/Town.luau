@@ -98,6 +98,11 @@ local function onBuy(player, itemId)
 	end
 end
 
+-- 開いているお店を閉じたことにする（買えなくなる）
+function Town.closeShop(player)
+	openShops[player] = nil
+end
+
 function Town.init()
 	ShopBuy.OnServerEvent:Connect(onBuy)
 	game:GetService("Players").PlayerRemoving:Connect(function(player)

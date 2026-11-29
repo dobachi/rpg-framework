@@ -25,7 +25,7 @@ end
 
 -- 写しから、動くもの・名札・音を取り除いて固定する。
 -- 人の形（Humanoid がある）は腰（HumanoidRootPart）だけを固定し、ほかは関節にまかせる。
--- 動き（Animator）を取り除いてあるので、関節は決まった位置（まっすぐ立った格好）に戻る
+-- 動き（Animator）を取り除き、関節の曲がり（Transform）を消すので、まっすぐ立った格好になる
 local function freeze(m)
 	local humanoid = m:FindFirstChildOfClass("Humanoid") ~= nil and m:FindFirstChild("HumanoidRootPart") ~= nil
 	for _, d in ipairs(m:GetDescendants()) do
@@ -44,6 +44,8 @@ local function freeze(m)
 			d.CanCollide = false
 			d.CanTouch = false
 			d.CanQuery = false
+		elseif d:IsA("AnimationConstraint") or d:IsA("Motor6D") then
+			d.Transform = CFrame.identity -- 歩いている途中の関節の曲がりを消す
 		elseif d:IsA("Humanoid") then
 			d.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
 		end

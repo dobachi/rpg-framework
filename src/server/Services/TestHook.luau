@@ -149,6 +149,7 @@ function actions.reload(player)
 	S.PlayerData.load(player)
 end
 function actions.wipe(player)
+	S.Town.closeShop(player) -- 前の検証で開いたお店が開いたままにならないように
 	return S.SaveService.Wipe(player.UserId)
 end
 function actions.saveMode()

@@ -29,6 +29,8 @@ BattleScreen.messageText = nil :: any
 BattleScreen.commands = nil :: any
 BattleScreen.commandList = nil :: any
 BattleScreen.subMenu = nil :: any -- 呪文・道具の一覧（コマンド欄と同じ場所に出す）
+BattleScreen.maxLines = 4 -- メッセージの窓に残す行数（Layout が決める）
+BattleScreen.subMenuHeight = 0 -- 一覧の窓の高さの下限（コマンド欄が低い小さい画面では、上に伸ばす）
 
 local enemyName, setEnemyHP, enemyStroke, msgText, blackout, flashPanel
 local runBtn, subList, subTitle
@@ -171,7 +173,7 @@ openSubMenu = function(kind)
 	end
 	local cmd = BattleScreen.commands
 	local sub = BattleScreen.subMenu
-	sub.Size = cmd.Size
+	sub.Size = UDim2.fromOffset(cmd.Size.X.Offset, math.max(cmd.Size.Y.Offset, BattleScreen.subMenuHeight))
 	sub.Position = cmd.Position
 	sub.AnchorPoint = cmd.AnchorPoint
 	cmd.Visible = false
@@ -342,13 +344,14 @@ local function playFx(fx)
 end
 
 ---------------------------------------------------------------- メッセージ
--- メッセージを一行ずつ表示（最新4行を残す）。行は文字列か { text, fx, st }
+-- メッセージを一行ずつ表示（最新の BattleScreen.maxLines 行を残す。窓の高さに合わせて Layout が決める）。
+-- 行は文字列か { text, fx, st }
 local lines = {}
 local function pushLines(newLines)
 	for _, l in ipairs(newLines) do
 		local isTable = typeof(l) == "table"
 		table.insert(lines, isTable and l.text or l)
-		while #lines > 4 do
+		while #lines > BattleScreen.maxLines do
 			table.remove(lines, 1)
 		end
 		msgText.Text = table.concat(lines, "\n")
@@ -446,7 +449,9 @@ function BattleScreen.init()
 		ZIndex = 0,
 	}, battle)
 
-	-- 敵の名前とHP（左上。戦闘中はチャット欄を隠すので空いている。上部中央は HUD が使う）
+	-- 敵の名前とHP（左上。戦闘中はチャット欄を隠すので空いている）。
+	-- 戦闘中の窓の配置: 上に敵の名前とメッセージ、下に主人公のステータス（HUD）とコマンド。
+	-- 真ん中は主人公と敵を映すためにあけておく（位置と大きさは Layout が決める）
 	local enemyWin =
 		Kit.window({ Name = "EnemyWin", Size = UDim2.fromOffset(320, 76), Position = UDim2.fromOffset(16, 16) }, battle)
 	BattleScreen.enemyWin = enemyWin
@@ -461,7 +466,7 @@ function BattleScreen.init()
 	)
 	enemyStroke = enemyWin:FindFirstChildOfClass("UIStroke")
 
-	-- メッセージウィンドウ（下部左）
+	-- メッセージウィンドウ（上。敵の名前の右）
 	local msgWin = Kit.window(
 		{ Name = "Message", Size = UDim2.new(1, -300, 0, 210), Position = UDim2.new(0, 16, 1, -226) },
 		battle
@@ -477,7 +482,7 @@ function BattleScreen.init()
 	}, msgWin)
 	BattleScreen.messageText = msgText
 
-	-- コマンドウィンドウ（下部右）
+	-- コマンドウィンドウ（右下）
 	local cmdWin = Kit.window(
 		{ Name = "Commands", Size = UDim2.fromOffset(260, 210), Position = UDim2.new(1, -276, 1, -226) },
 		battle

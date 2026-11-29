@@ -74,6 +74,26 @@ function Harness.new(suiteName)
 		H.hook("reload")
 		player:SetAttribute("TestCmd", "")
 	end
+	-- 検証の前の後片づけ（RunAll が毎回呼ぶ。検証の途中で呼んでもよい）: 世界と画面を元に戻し、セーブを消して読みなおす
+	function H.clean()
+		H.hook("resetWorld")
+		H.client("resetUI")
+		H.reset()
+	end
+	-- 敵の近く（offset だけ離れた所）に立って戦闘を始め、コマンドを押せるまで待つ
+	function H.battleNear(enemyName, offset)
+		local enemy = workspace.Enemies:FindFirstChild(enemyName)
+		assert(enemy, "敵 " .. tostring(enemyName) .. " がいない")
+		player.Character:PivotTo(CFrame.new(enemy:GetPivot().Position + (offset or Vector3.new(8, 2.4, 6))))
+		task.wait(0.3)
+		H.hook("battle", enemyName)
+		return H.client("waitBattleReady", 10)
+	end
+	-- 戦闘を（逃げたことにして）終え、戦闘の画面が閉じるまで待つ
+	function H.endBattle()
+		H.hook("endBattle")
+		return H.client("waitBattleClosed", 20)
+	end
 	function H.waitBattleEnd(timeout)
 		local t = os.clock()
 		while player:GetAttribute("InBattle") and os.clock() - t < (timeout or 10) do

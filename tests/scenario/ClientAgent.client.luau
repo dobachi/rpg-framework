@@ -199,6 +199,29 @@ function actions.shopVisible()
 	task.wait(0.3)
 	return gui.Shop.Visible
 end
+-- 画面の後片づけ（検証の前に RunAll が呼ぶ）: メニュー・お店・一覧を閉じ、会話窓は自動送りに戻し、
+-- 戦闘の画面が出し終わるのを待つ。戦闘が終わっているのにカメラや戦闘の場所が残っていたら戻す
+function actions.resetUI()
+	autoDialog, autoChoices = true, {}
+	if UI.MenuScreen.frame.Visible then
+		UI.MenuScreen.close()
+	end
+	UI.Shop.close()
+	UI.BattleScreen.closeSubMenu()
+	local t = os.clock()
+	while not UI.BattleScreen.idle() and os.clock() - t < 40 do
+		task.wait(0.2)
+	end
+	t = os.clock()
+	while (gui.Battle.Visible or gui.Blackout.Visible) and os.clock() - t < 20 do
+		task.wait(0.2)
+	end
+	if not gui.Battle.Visible then
+		UI.BattleStage.leave()
+		UI.BattleCamera.stop()
+	end
+	return true
+end
 function actions.closeShop()
 	UI.Shop.close()
 	return true

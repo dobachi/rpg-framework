@@ -171,6 +171,33 @@ function actions.homeEnemies()
 		end
 	end
 end
+-- 検証の前の後片づけ（基本部品の RunAll が毎回呼ぶ）。前の検証の残りが次に響かないように、世界を元に戻す:
+-- 戦闘・会話（イベント）・お店を終わらせ、倒された敵をすべて復活させて家に戻し、クールダウンと一時的な属性を消す
+function actions.resetWorld(player)
+	if S.Battle.isInBattle(player) then
+		S.Battle.finish(player, "run", { "（テスト）戦闘を終えた。" })
+	end
+	if S.Events.current(player) then
+		S.Events.abort(player)
+		local t = os.clock()
+		while S.Events.current(player) and os.clock() - t < 5 do
+			task.wait(0.1)
+		end
+	end
+	S.Town.closeShop(player)
+	for _, e in ipairs(workspace:WaitForChild("Enemies"):GetChildren()) do
+		if e:GetAttribute("Defeated") or e:GetAttribute("Busy") then
+			S.Enemies.revive(e)
+		end
+	end
+	actions.homeEnemies()
+	S.Battle.setCooldown(player, 0)
+	for _, name in ipairs({ "Downed", "Warping", "InEnding" }) do
+		player:SetAttribute(name, false)
+	end
+	S.PlayerData.setFrozen(player, false)
+	return true
+end
 -- 倒された敵をすぐ復活させる（検証の順番に左右されないように）
 function actions.reviveEnemy(_, enemyName)
 	local enemy = S.Enemies.find(enemyName)

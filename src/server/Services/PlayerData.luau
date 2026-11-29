@@ -236,7 +236,7 @@ end
 -- 戦闘メッセージの行に付ける「いまの数値」
 function PlayerData.snapshot(player)
 	local st = {}
-	for _, k in ipairs({ "HP", "MaxHP", "MP", "MaxMP", "Exp", "NextExp", "Level", "Gold", "Inventory" }) do
+	for _, k in ipairs({ "HP", "MaxHP", "MP", "MaxMP", "Exp", "NextExp", "Level", "Gold", "Inventory", "Party" }) do
 		st[k] = player:GetAttribute(k)
 	end
 	return st

@@ -231,6 +231,7 @@ function BattleCamera.state()
 		stage = stage and stage.id or nil, -- 戦っている場所（無ければ nil）
 		stageExists = workspace:FindFirstChild("BattleStage") ~= nil,
 		copies = stage and (stage.actor ~= nil and stage.enemy ~= nil) or false,
+		allies = (stage and stage.actor) and #stage.actor:GetChildren() or 0, -- 並んでいる味方の数
 	}
 end
 

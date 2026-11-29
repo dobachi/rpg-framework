@@ -9,6 +9,11 @@ local U = require(script.Parent)
 local player = Players.LocalPlayer
 
 local Hud = {}
+Hud.leader =
+	require(game:GetService("ReplicatedStorage"):WaitForChild("RPG"):WaitForChild("Lib"):WaitForChild("GameDB")).leader -- 主人公の Id
+Hud.turnId = nil -- 戦闘でいまコマンドを選んでいる人
+Hud.panel = nil :: any -- 戦闘中の詳しい HUD（init で作る）
+Hud.strip = nil :: any -- フィールドの表（init で作る）
 
 -- フィールドの表の幅と、一行の高さ
 Hud.BAR_W, Hud.ROW_H = 236, 22
@@ -39,7 +44,7 @@ end
 
 -- 仲間（主人公を除く）。属性 Party（JSON）の中身: { Id, Name, Level, HP, MaxHP, MP, MaxMP, Atk, Def, Weapon, Armor, … } の配列
 function Hud.party()
-	local raw = player:GetAttribute("Party")
+	local raw = Hud.value("Party") -- 戦闘中はメッセージの行の時点の値
 	if typeof(raw) ~= "string" then
 		return {}
 	end
@@ -87,6 +92,46 @@ function Hud.refresh()
 	parts.setMP(a("MP") / math.max(1, a("MaxMP")))
 	parts.setEXP(a("Exp") / math.max(1, a("NextExp")))
 	parts.invText.Text = ("%dG   攻%d 防%d"):format(a("Gold"), a("Atk") + a("EquipAtk"), a("Def") + a("EquipDef"))
+	-- 戦闘中の HUD: 仲間がいれば一人一行（名前・HP・MP）。いま選んでいる人の行を光らせる
+	local members = Hud.party()
+	local partyMode = #members > 0
+	for _, k in ipairs({ "title", "hpText", "mpText", "expText", "invText", "hpBar", "mpBar", "expBar" }) do
+		if parts[k] then
+			parts[k].Visible = not partyMode
+		end
+	end
+	parts.battleRows.Visible = partyMode
+	Hud.panel.Size = partyMode and UDim2.fromOffset(300, 16 + (#members + 1) * 26) or UDim2.fromOffset(300, 144)
+	if partyMode then
+		local people = {
+			{
+				id = Hud.leader,
+				name = player.DisplayName,
+				hp = a("HP"),
+				maxHP = a("MaxHP"),
+				mp = a("MP"),
+				maxMP = a("MaxMP"),
+			},
+		}
+		for _, m in ipairs(members) do
+			table.insert(people, { id = m.Id, name = m.Name, hp = m.HP, maxHP = m.MaxHP, mp = m.MP, maxMP = m.MaxMP })
+		end
+		parts.ensureBattleRows(#people)
+		for i, row in ipairs(parts.battleRowsList) do
+			local c = people[i]
+			row.frame.Visible = c ~= nil
+			if c then
+				local ratio = c.hp / math.max(1, c.maxHP)
+				row.name.Text = c.name
+				row.name.TextColor3 = c.hp <= 0 and Color3.fromRGB(230, 80, 80)
+					or (c.id == Hud.turnId and U.Kit.GOLD or U.Kit.WHITE)
+				row.frame.BackgroundTransparency = c.id == Hud.turnId and 0.6 or 1
+				row.hp.Text = ("HP %d"):format(c.hp)
+				row.setHP(ratio, Hud.hpColor(ratio))
+				row.mp.Text = ("MP %d"):format(c.mp)
+			end
+		end
+	end
 	-- フィールドの表: 主人公と仲間
 	local people = {
 		{
@@ -136,6 +181,12 @@ function Hud.fieldState()
 		end
 	end
 	return out
+end
+
+-- 戦闘でいまコマンドを選んでいる人（その行を光らせる。nil なら無し）
+function Hud.setTurn(id)
+	Hud.turnId = id
+	Hud.refresh()
 end
 
 -- 畳む（主人公の一行だけ）／戻す
@@ -200,18 +251,56 @@ function Hud.init()
 		{ Size = UDim2.new(0.55, 0, 0, 10), Position = UDim2.new(0.45, 0, 0, 34) },
 		panel
 	)
+	parts.hpBar = parts.hpFill.Parent
 	parts.mpText = text({ Size = UDim2.new(1, 0, 0, 20), Position = UDim2.fromOffset(0, 52), TextSize = 18 }, panel)
-	parts.setMP = bar(
+	local mpFill
+	parts.setMP, mpFill = bar(
 		Color3.fromRGB(80, 150, 255),
 		{ Size = UDim2.new(0.55, 0, 0, 10), Position = UDim2.new(0.45, 0, 0, 58) },
 		panel
 	)
+	parts.mpBar = mpFill.Parent
 	parts.expText = text({ Size = UDim2.new(1, 0, 0, 20), Position = UDim2.fromOffset(0, 76), TextSize = 18 }, panel)
-	parts.setEXP = bar(
+	local expFill
+	parts.setEXP, expFill = bar(
 		Color3.fromRGB(240, 200, 60),
 		{ Size = UDim2.new(0.55, 0, 0, 10), Position = UDim2.new(0.45, 0, 0, 82) },
 		panel
 	)
+	parts.expBar = expFill.Parent
+	-- 仲間がいるときの戦闘の HUD（一人一行）
+	parts.battleRows = Kit.make("Frame", {
+		Name = "PartyRows",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		Visible = false,
+	}, panel)
+	Kit.make("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder }, parts.battleRows)
+	parts.battleRowsList = {}
+	function parts.ensureBattleRows(n)
+		while #parts.battleRowsList < n do
+			local i = #parts.battleRowsList + 1
+			local f = Kit.make("Frame", {
+				Name = "Row" .. i,
+				LayoutOrder = i,
+				Size = UDim2.new(1, 0, 0, 24),
+				BackgroundColor3 = Color3.fromRGB(80, 80, 140),
+				BackgroundTransparency = 1,
+				BorderSizePixel = 0,
+			}, parts.battleRows)
+			local row = { frame = f }
+			row.name =
+				text({ Size = UDim2.new(0, 100, 1, 0), TextSize = 16, TextTruncate = Enum.TextTruncate.AtEnd }, f)
+			row.hp = text({ Size = UDim2.new(0, 64, 1, 0), Position = UDim2.fromOffset(104, 0), TextSize = 16 }, f)
+			row.setHP = bar(
+				Color3.fromRGB(80, 220, 100),
+				{ Size = UDim2.fromOffset(44, 6), Position = UDim2.new(0, 168, 0.5, -3) },
+				f
+			)
+			row.mp = text({ Size = UDim2.new(0, 56, 1, 0), Position = UDim2.fromOffset(218, 0), TextSize = 16 }, f)
+			parts.battleRowsList[i] = row
+		end
+	end
 	parts.invText = text({
 		Size = UDim2.new(1, 0, 0, 20),
 		Position = UDim2.fromOffset(0, 102),

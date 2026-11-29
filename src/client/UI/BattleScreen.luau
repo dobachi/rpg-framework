@@ -51,6 +51,57 @@ local function closeSubMenu()
 	end
 end
 
+---------------------------------------------------------------- 一人ずつコマンドを選ぶ（仲間がいるとき）
+local actors = {} -- 戦う人 { id, name }（BattleStart で届く。1 人目が主人公）
+local turnIdx = 1 -- いまコマンドを選んでいる人
+local chosen = {} -- 選んだコマンド { [人の Id] = コマンド }
+local turnLabel -- 「〇〇のコマンド」
+
+-- その人のいまの値（HP・MP・レベル・呪文）。戦闘中はメッセージの行の時点の値
+local function unitInfo(id)
+	if id == U.Hud.leader then
+		return {
+			hp = U.Hud.value("HP"),
+			mp = U.Hud.value("MP"),
+			skills = Stats.skillsAt(DB.actor, U.Hud.value("Level")),
+		}
+	end
+	for _, m in ipairs(U.Hud.party()) do
+		if m.Id == id then
+			return { hp = m.HP, mp = m.MP, skills = Stats.skillsAt(DB.actors[id] or DB.actor, m.Level) }
+		end
+	end
+	return { hp = 0, mp = 0, skills = {} }
+end
+
+local function currentActor()
+	return actors[turnIdx] or { id = U.Hud.leader, name = player.DisplayName }
+end
+
+-- 次に選ぶ人（倒れている人は飛ばす）。いなければ nil
+local function nextAlive(from)
+	for i = from, #actors do
+		if unitInfo(actors[i].id).hp > 0 then
+			return i
+		end
+	end
+	return nil
+end
+
+local function showTurn()
+	local multi = #actors > 1
+	local a = currentActor()
+	if turnLabel then
+		turnLabel.Visible = multi and not busy
+		turnLabel.Text = ("%sのコマンド"):format(a.name)
+	end
+	U.Hud.setTurn((multi and not busy) and a.id or nil)
+	-- 「逃げる」は主人公だけ
+	if runBtn then
+		runBtn.Active = a.id == U.Hud.leader
+	end
+end
+
 local function setCommandsEnabled(on)
 	busy = not on
 	for _, b in ipairs(BattleScreen.buttons) do
@@ -58,15 +109,47 @@ local function setCommandsEnabled(on)
 	end
 	if not on then
 		closeSubMenu()
+	else
+		-- 新しいターン: 最初の生きている人から選ぶ
+		chosen = {}
+		turnIdx = nextAlive(1) or 1
 	end
+	showTurn()
 end
 
+-- その人のコマンドを決める。仲間がいなければすぐ送る。全員決まったら送る（「逃げる」はすぐ送る）
 local function send(cmd)
 	if busy then
 		return
 	end
-	setCommandsEnabled(false)
-	BattleCommand:FireServer(cmd)
+	if #actors <= 1 then
+		setCommandsEnabled(false)
+		BattleCommand:FireServer(cmd)
+		return
+	end
+	chosen[currentActor().id] = cmd
+	local nxt = nextAlive(turnIdx + 1)
+	if cmd == "run" or not nxt then
+		local out = chosen
+		setCommandsEnabled(false)
+		BattleCommand:FireServer(out)
+		return
+	end
+	turnIdx = nxt
+	closeSubMenu()
+	showTurn()
+end
+BattleScreen.choose = function(cmd)
+	send(cmd)
+end
+-- いま選んでいる人（検証用）
+function BattleScreen.turnState()
+	return {
+		actor = currentActor().id,
+		label = turnLabel and turnLabel.Visible and turnLabel.Text or "",
+		count = #actors,
+		leaderHP = unitInfo(U.Hud.leader).hp, -- 画面に出している主人公の HP
+	}
 end
 
 local function addCommand(order, label, cmd)
@@ -99,6 +182,9 @@ local function addCommand(order, label, cmd)
 			return
 		end
 		b.Text = "  " .. lbl()
+		if cmd == "run" and currentActor().id ~= U.Hud.leader then
+			return -- 「逃げる」は主人公だけ
+		end
 		if cmd == "skill" or cmd == "item" then
 			openSubMenu(cmd) -- 一覧を出す（ターンはまだ使わない）
 		else
@@ -123,9 +209,10 @@ openSubMenu = function(kind)
 	end
 	local entries = {}
 	if kind == "skill" then
-		subTitle.Text = "呪文"
-		local mp = U.Hud.value("MP")
-		for _, id in ipairs(Stats.skillsAt(DB.actor, U.Hud.value("Level"))) do
+		local info = unitInfo(currentActor().id)
+		subTitle.Text = #actors > 1 and ("%sの呪文"):format(currentActor().name) or "呪文"
+		local mp = info.mp
+		for _, id in ipairs(info.skills) do
 			local def = DB.skills[id]
 			if def then
 				local ok = mp >= (def.MpCost or 0)
@@ -170,7 +257,13 @@ openSubMenu = function(kind)
 		}, subList)
 		if e.ok then
 			b.Activated:Connect(function()
-				send(kind .. ":" .. e.id)
+				local cmd = kind .. ":" .. e.id
+				-- 仲間がいて、敵に向けないもの（回復など）は相手を選ぶ
+				if #actors > 1 and e.def and e.def.Target ~= "enemy" then
+					BattleScreen.openTargets(cmd)
+				else
+					send(cmd)
+				end
 			end)
 		end
 	end
@@ -181,6 +274,36 @@ openSubMenu = function(kind)
 	sub.AnchorPoint = cmd.AnchorPoint
 	cmd.Visible = false
 	sub.Visible = true
+end
+
+-- 相手を選ぶ一覧（生きている味方）。押すと「コマンド>相手の Id」で決める
+function BattleScreen.openTargets(cmd)
+	local Kit = U.Kit
+	for _, c in ipairs(subList:GetChildren()) do
+		if c:IsA("TextButton") then
+			c:Destroy()
+		end
+	end
+	subTitle.Text = "だれに？"
+	for i, a in ipairs(actors) do
+		local info = unitInfo(a.id)
+		if info.hp > 0 then
+			local b = Kit.make("TextButton", {
+				Name = "target:" .. a.id,
+				LayoutOrder = i,
+				Size = UDim2.new(1, -8, 0, 44),
+				BackgroundTransparency = 1,
+				Font = Kit.FONT,
+				TextSize = 22,
+				TextColor3 = Kit.WHITE,
+				Text = ("  %s　HP %d"):format(a.name, info.hp),
+				TextXAlignment = Enum.TextXAlignment.Left,
+			}, subList)
+			b.Activated:Connect(function()
+				send(cmd .. ">" .. a.id)
+			end)
+		end
+	end
 end
 
 -- コマンドを押せる状態か（切り替わりの演出や、メッセージの表示が終わった）
@@ -544,6 +667,19 @@ function BattleScreen.init()
 		battle
 	)
 	BattleScreen.commands = cmdWin
+	-- 仲間がいるとき、コマンド欄の上に「〇〇のコマンド」（位置は Layout が決める）
+	turnLabel = Kit.text({
+		Name = "TurnLabel",
+		AnchorPoint = Vector2.new(1, 1),
+		Size = UDim2.fromOffset(260, 26),
+		TextSize = 20,
+		TextColor3 = Kit.GOLD,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		TextStrokeTransparency = 0.3,
+		Text = "",
+		Visible = false,
+	}, battle)
+	BattleScreen.turnLabel = turnLabel
 	BattleScreen.commandList =
 		Kit.make("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, cmdWin)
 	addCommand(1, "戦う", "attack")
@@ -603,6 +739,7 @@ function BattleScreen.init()
 			enemyMaxHP = info.maxHP
 			enemyName.TextColor3 = info.boss and Color3.fromRGB(255, 120, 90) or Kit.WHITE
 			currentBattleIsBoss = info.boss == true
+			actors = info.actors or { { id = U.Hud.leader, name = player.DisplayName } }
 			currentEnemyModel = info.model
 			runBtn.TextColor3 = info.noRun and Color3.fromRGB(150, 150, 150) or Kit.WHITE
 			setEnemyHP(info.hp / info.maxHP)
@@ -615,7 +752,13 @@ function BattleScreen.init()
 				Kit.setChatVisible(false)
 				GuiService.TouchControlsEnabled = false -- スティックやジャンプボタンがコマンドに重ならないように
 				-- 戦闘の場所を作って二人の写しを置く（作れなければフィールドのまま）
-				local stage = U.BattleStage.enter(info.stage, info.model)
+				local members = {}
+				for i, a in ipairs(actors) do
+					if i > 1 then
+						table.insert(members, a.id)
+					end
+				end
+				local stage = U.BattleStage.enter(info.stage, info.model, members)
 				if stage then
 					U.BattleCamera.start(stage.enemy, stage.actor)
 				else

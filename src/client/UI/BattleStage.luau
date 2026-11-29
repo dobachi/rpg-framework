@@ -5,6 +5,8 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local RPG = ReplicatedStorage:WaitForChild("RPG")
+local MapKit = require(RPG:WaitForChild("Lib"):WaitForChild("MapKit"))
+local DB = require(RPG.Lib:WaitForChild("GameDB"))
 local player = Players.LocalPlayer
 
 local BattleStage = {}
@@ -105,8 +107,25 @@ local function stand(m, x, lookX)
 	end
 end
 
--- ステージを作り、主人公と敵の写しを置く。作れなければ nil（フィールドのまま戦う）
-function BattleStage.enter(id, enemyModel)
+-- 仲間の姿（いまは村人と同じ形。色は Data/Actors の Look = { Shirt, Pants, Skin }）
+local function memberFigure(memberId)
+	local def = DB.actors[memberId] or {}
+	local look = def.Look or {}
+	local holder = Instance.new("Folder")
+	local m = MapKit.npc(holder, memberId, Vector3.zero, "Member", def.Name or memberId, "", {
+		Shirt = look.Shirt or Color3.fromRGB(90, 90, 160),
+		Pants = look.Pants,
+		Skin = look.Skin,
+	})
+	m.Parent = nil
+	holder:Destroy()
+	freeze(m)
+	return m
+end
+
+-- ステージを作り、主人公（と仲間）と敵の写しを置く。作れなければ nil（フィールドのまま戦う）。
+-- members は仲間の Id の一覧（主人公の後ろに並べる）。current.actor は味方全員を入れたモデル（カメラが全員を映す）
+function BattleStage.enter(id, enemyModel, members)
 	BattleStage.leave()
 	local def = id and stageDefs()[id]
 	local char = player.Character
@@ -132,20 +151,35 @@ function BattleStage.enter(id, enemyModel)
 			d.Anchored = true
 		end
 	end
-	local actor = copy(char)
+	local hero = copy(char)
 	local enemy = copy(enemyModel)
-	if actor then
-		actor.Name = "Actor"
-		actor.Parent = model
+	local actor = Instance.new("Model")
+	actor.Name = "Allies"
+	actor.Parent = model
+	if hero then
+		hero.Name = "Hero"
+		hero.Parent = actor
+		actor.PrimaryPart = hero:FindFirstChild("HumanoidRootPart")
 	end
 	if enemy then
 		enemy.Name = "Enemy"
 		enemy.Parent = model
 	end
-	local aw = actor and width(actor) or 2
+	local aw = hero and width(hero) or 2
 	local ew = enemy and width(enemy) or 2
-	if actor then
-		stand(actor, -(GAP / 2 + aw / 2), 1)
+	local heroX = -(GAP / 2 + aw / 2)
+	if hero then
+		stand(hero, heroX, 1)
+	end
+	-- 仲間は主人公の斜め後ろ（-X 側・カメラから遠い -Z 側）に一人ずつずらして並べる（手前に来て大きく映らないように）
+	for i, mid in ipairs(members or {}) do
+		local fig = memberFigure(mid)
+		fig.Parent = actor
+		stand(fig, heroX - 2.6 * i, 1)
+		fig:PivotTo(fig:GetPivot() + ORIGIN:VectorToWorldSpace(Vector3.new(0, 0, -2.4 * i)))
+	end
+	if not hero then
+		actor = nil
 	end
 	if enemy then
 		stand(enemy, GAP / 2 + ew / 2, -1)

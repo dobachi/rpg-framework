@@ -70,6 +70,13 @@ function Battle.finish(player, result, log: { LogLine })
 	S.States.endBattle(player) -- 戦闘が終わると治る状態（眠りなど）
 	if result ~= "lose" then
 		S.PlayerData.setFrozen(player, false)
+		-- 倒れていた人は HP 1 で起き上がる
+		for _, a in ipairs(bt.actors or {}) do
+			local u = S.Party.unit(player, a.id)
+			if u and u.hp() <= 0 then
+				u.setHP(1)
+			end
+		end
 	end
 
 	if result == "win" then
@@ -130,8 +137,22 @@ function Battle.start(player, enemy)
 	end
 	enemy:SetAttribute("Busy", true)
 	player:SetAttribute("InBattle", true)
-	battles[player] =
-		{ enemy = enemy, type = enemyType, def = def, hp = def.MaxHP, busy = false, turn = 0, charged = false }
+	-- 戦う人: 主人公と、いまの仲間（戦闘の途中では変わらない）
+	local actors = { { id = S.PlayerData.db.leader, name = player.DisplayName } }
+	for _, m in ipairs(S.Party.list(player)) do
+		local a = S.PlayerData.db.actors[m.Id]
+		table.insert(actors, { id = m.Id, name = a and a.Name or m.Id })
+	end
+	battles[player] = {
+		enemy = enemy,
+		type = enemyType,
+		def = def,
+		hp = def.MaxHP,
+		busy = false,
+		turn = 0,
+		charged = false,
+		actors = actors,
+	}
 	S.PlayerData.setFrozen(player, true)
 	-- 主人公は敵の方を、ふつうの敵は主人公の方を向く（ボスは撃破の演出で元の位置と向きを使うので向きを変えない）
 	local char = player.Character
@@ -163,6 +184,7 @@ function Battle.start(player, enemy)
 		model = enemy, -- 戦う相手のモデル（ボスを倒したときの演出で映す）
 		noRun = def.NoRun == true,
 		st = S.PlayerData.snapshot(player),
+		actors = actors, -- 戦う人（主人公と仲間）{ id, name }。コマンドはこの順に一人ずつ選ぶ
 	})
 end
 
@@ -212,23 +234,18 @@ pickEnemySkill = function(def)
 	return nil
 end
 
--- 敵が技を使う（相手はプレイヤー）。効果の結果を文章にして log に足す
-enemySkill = function(player, def, sk, defending, log)
-	local target = {
-		hp = player:GetAttribute("HP"),
-		maxHP = player:GetAttribute("MaxHP"),
-		mp = player:GetAttribute("MP"),
-		maxMP = player:GetAttribute("MaxMP"),
-		def = S.PlayerData.totalDef(player),
-	}
+-- 敵が技を使う（相手 unit は主人公か仲間。Party.unit）。効果の結果を文章にして log に足す
+enemySkill = function(player, def, sk, defending, log, unit)
+	local target = { hp = unit.hp(), maxHP = unit.maxHP(), mp = unit.mp(), maxMP = unit.maxMP(), def = unit.def() }
 	local parts, fx = {}, nil
 	for _, r in ipairs(Effects.apply(sk.Effects or {}, { level = 1, atk = def.Atk }, target, rng)) do
 		if r.kind == "damage" then
 			local dmg = defending and BattleCalc.defended(r.amount) or r.amount
-			player:SetAttribute("HP", math.max(0, player:GetAttribute("HP") - dmg))
-			table.insert(parts, ("%sは %d のダメージを受けた！"):format(player.DisplayName, dmg))
+			unit.setHP(unit.hp() - dmg)
+			table.insert(parts, ("%sは %d のダメージを受けた！"):format(unit.name, dmg))
 			fx = fx or { kind = "hitPlayer", amount = dmg }
-		elseif r.kind == "addState" or r.kind == "removeState" then
+		elseif (r.kind == "addState" or r.kind == "removeState") and unit.isLeader then
+			-- 状態は、いまは主人公だけ（仲間の状態は P2b）
 			local line = S.States.applyResult(player, r, "battle")
 			if line then
 				table.insert(parts, line)
@@ -240,74 +257,164 @@ enemySkill = function(player, def, sk, defending, log)
 end
 
 ---------------------------------------------------------------- ターン
-local function onCommand(player, cmd)
+-- 一人分のコマンド: "attack" / "defend" / "run"（主人公だけ）/ "skill:Id" / "item:Id"。
+-- 相手を選ぶ呪文・道具は "skill:Id>相手の Id"（相手は主人公か仲間）
+local function parseCommand(cmd)
+	if typeof(cmd) ~= "string" or #cmd > 80 then
+		return nil
+	end
+	local body, target = cmd:match("^(.-)>([%w_]+)$")
+	body = body or cmd
+	if body == "attack" or body == "defend" or body == "run" then
+		return { kind = body, target = target }
+	end
+	local kind, id = S.Abilities.parse(body)
+	if kind then
+		return { kind = kind, id = id, target = target }
+	end
+	return nil
+end
+
+-- 生きている（HP が 1 以上）人の窓口の一覧
+local function aliveUnits(player, bt)
+	local out = {}
+	for _, a in ipairs(bt.actors) do
+		local u = S.Party.unit(player, a.id)
+		if u and u.hp() > 0 then
+			table.insert(out, u)
+		end
+	end
+	return out
+end
+
+-- 届いたコマンドを、人ごとの表にする。文字列なら主人公の分（仲間は「防御」）。
+-- 表なら { [人の Id] = コマンド }。知らない人・形のおかしいコマンドがあれば nil
+local function readCommands(player, bt, raw)
+	local leader = S.PlayerData.db.leader
+	local out = {}
+	if typeof(raw) == "string" then
+		local c = parseCommand(raw)
+		if not c then
+			return nil
+		end
+		out[leader] = c
+		for _, a in ipairs(bt.actors) do
+			if a.id ~= leader then
+				out[a.id] = { kind = "defend" }
+			end
+		end
+		return out
+	end
+	if typeof(raw) ~= "table" then
+		return nil
+	end
+	local known = {}
+	for _, a in ipairs(bt.actors) do
+		known[a.id] = true
+	end
+	local n = 0
+	for id, cmd in pairs(raw) do
+		n += 1
+		if n > 8 or typeof(id) ~= "string" or not known[id] then
+			return nil
+		end
+		local c = parseCommand(cmd)
+		if not c or (c.kind == "run" and id ~= leader) then
+			return nil
+		end
+		if c.target and not known[c.target] then
+			return nil
+		end
+		out[id] = c
+	end
+	-- 生きている人の分がそろっていなければ、その人は「防御」
+	for _, u in ipairs(aliveUnits(player, bt)) do
+		out[u.id] = out[u.id] or { kind = "defend" }
+	end
+	return out
+end
+
+local function onCommand(player, raw)
 	local bt = battles[player]
-	if not bt or bt.busy or typeof(cmd) ~= "string" or #cmd > 80 then
+	if not bt or bt.busy then
 		return
 	end
-	-- 知らないコマンドはターンを使わずに無視する
-	if not (cmd == "attack" or cmd == "defend" or cmd == "run" or S.Abilities.parse(cmd)) then
+	local cmds = readCommands(player, bt, raw)
+	if not cmds then
+		return -- 知らないコマンドはターンを使わずに無視する
+	end
+	-- 呪文・道具は、使えるかを先に確かめる（使えなければターンを使わずに理由を返す）
+	for _, u in ipairs(aliveUnits(player, bt)) do
+		local c = cmds[u.id]
+		if c and (c.kind == "skill" or c.kind == "item") then
+			local ok, why = S.Abilities.check(player, c.kind, c.id, "battle", u)
+			if not ok then
+				sendUpdate(player, bt, { why })
+				return
+			end
+		end
+	end
+	if cmds[S.PlayerData.db.leader] and cmds[S.PlayerData.db.leader].kind == "run" and bt.def.NoRun then
+		-- ボスからは逃げられない（ターンは消費しない）
+		sendUpdate(player, bt, { "ボスからは逃げられない！" })
 		return
 	end
 	bt.busy = true
 
 	local def = bt.def
-	local name = player.DisplayName
 	local log: { LogLine } = {}
-	local defending = false
-	-- 眠りなどで動けないときは、行動の代わりにその文章（ターンは進む）
-	local blockedText = S.States.blocked(player)
+	local defending = {}
 
-	if blockedText then
-		table.insert(log, blockedText)
-	elseif cmd == "attack" then
-		local dmg = BattleCalc.physical(S.PlayerData.totalAtk(player), def.Def, rng)
-		bt.hp -= dmg
-		-- ログの行は文字列か { text, fx }。fx はその行を表示するときにクライアントが出す演出
-		table.insert(log, {
-			text = ("%sの攻撃！ %sに %d のダメージ！"):format(name, def.DisplayName, dmg),
-			fx = { kind = "hitEnemy", amount = dmg, hp = math.max(bt.hp, 0) },
-		})
-	elseif S.Abilities.parse(cmd) then
-		-- 呪文・道具（"skill:Id" / "item:Id"）。使えないときはターンを使わない
-		local kind, id = S.Abilities.parse(cmd)
-		local out = S.Abilities.use(
-			player,
-			kind :: string,
-			id :: string,
-			"battle",
-			{ name = def.DisplayName, hp = bt.hp, maxHP = def.MaxHP, def = def.Def }
-		)
-		if not out.ok then
-			sendUpdate(player, bt, { out.message })
-			bt.busy = false
-			return
+	-- 味方の行動（主人公 → 仲間の順）。倒れている人は行動しない
+	for _, a in ipairs(bt.actors) do
+		local u = S.Party.unit(player, a.id)
+		local c = cmds[a.id]
+		if u and c and u.hp() > 0 and bt.hp > 0 then
+			-- 眠りなどで動けないとき（いまは主人公だけ）は、行動の代わりにその文章
+			local blockedText = u.isLeader and S.States.blocked(player) or nil
+			if blockedText then
+				table.insert(log, blockedText)
+			elseif c.kind == "attack" then
+				local dmg = BattleCalc.physical(u.atk(), def.Def, rng)
+				bt.hp -= dmg
+				table.insert(log, {
+					text = ("%sの攻撃！ %sに %d のダメージ！"):format(u.name, def.DisplayName, dmg),
+					fx = { kind = "hitEnemy", amount = dmg, hp = math.max(bt.hp, 0) },
+				})
+			elseif c.kind == "skill" or c.kind == "item" then
+				local out = S.Abilities.use(
+					player,
+					c.kind,
+					c.id,
+					"battle",
+					{ name = def.DisplayName, hp = bt.hp, maxHP = def.MaxHP, def = def.Def },
+					{ user = u.id, target = c.target }
+				)
+				if out.ok then
+					if out.enemyHP then
+						bt.hp = out.enemyHP
+					end
+					table.insert(log, { text = out.text, fx = out.fx })
+				else
+					table.insert(log, ("%sは%s"):format(u.name, out.message or "何もできなかった。"))
+				end
+			elseif c.kind == "defend" then
+				defending[u.id] = true
+				table.insert(log, ("%sは身を守っている。"):format(u.name))
+			elseif c.kind == "run" then
+				if rng:NextNumber() < Config.RunChance then
+					Battle.finish(
+						player,
+						"run",
+						{ ("%sは逃げ出した！"):format(u.name), "うまく逃げきれた！" }
+					)
+					return
+				end
+				table.insert(log, "しかし回り込まれてしまった！")
+			end
+			stamp(log, player) -- ここまでの行は、この行動の結果の数値
 		end
-		if out.enemyHP then
-			bt.hp = out.enemyHP
-		end
-		table.insert(log, { text = out.text, fx = out.fx })
-	elseif cmd == "defend" then
-		defending = true
-		table.insert(log, ("%sは身を守っている。"):format(name))
-	elseif cmd == "run" then
-		if def.NoRun then
-			-- ボスからは逃げられない（ターンは消費しない）
-			sendUpdate(player, bt, { "ボスからは逃げられない！" })
-			bt.busy = false
-			return
-		end
-		if rng:NextNumber() < Config.RunChance then
-			Battle.finish(player, "run", { ("%sは逃げ出した！"):format(name), "うまく逃げきれた！" })
-			return
-		end
-		table.insert(log, "しかし回り込まれてしまった！")
-	else
-		bt.busy = false
-		return
 	end
-
-	stamp(log, player) -- ここまでの行は、プレイヤーの行動の結果の数値
 
 	-- 敵を倒した？
 	if bt.hp <= 0 then
@@ -331,7 +438,20 @@ local function onCommand(player, cmd)
 			st2.Gold = player:GetAttribute("Gold")
 			table.insert(log, { text = ("%d ゴールドを手に入れた！"):format(def.Gold), st = st2 })
 		end
-		S.PlayerData.addExp(player, def.Exp, log) -- レベルアップの行は、あとで上がった後の数値が付く
+		-- 経験値は生きている人それぞれに（倒れている人は無し）
+		if player:GetAttribute("HP") > 0 then
+			S.PlayerData.addExp(player, def.Exp, log) -- レベルアップの行は、あとで上がった後の数値が付く
+		end
+		for _, a in ipairs(bt.actors) do
+			local u = S.Party.unit(player, a.id)
+			if u and not u.isLeader and u.hp() > 0 then
+				local before = #log
+				S.Party.addExp(player, a.id, def.Exp, log)
+				if #log > before then
+					stamp(log, player)
+				end
+			end
+		end
 		player:SetAttribute("Kills", player:GetAttribute("Kills") + 1)
 		S.Quests.onEnemyDefeated(player, bt.type, log)
 		sendUpdate(player, bt, {})
@@ -339,9 +459,17 @@ local function onCommand(player, cmd)
 		return
 	end
 
-	-- 敵のターン
+	-- 敵のターン。生きている人の中から相手を選ぶ（検証では bt.forceTarget で決められる）
 	bt.turn += 1
-	local hp = player:GetAttribute("HP")
+	local alive = aliveUnits(player, bt)
+	local target = alive[rng:NextInteger(1, #alive)]
+	if bt.forceTarget then
+		for _, u in ipairs(alive) do
+			if u.id == bt.forceTarget then
+				target = u
+			end
+		end
+	end
 	if def.ChargeEvery and not bt.charged and bt.turn % def.ChargeEvery == 0 then
 		-- 力をためる（このターンは攻撃しない）。次のターンに強攻撃
 		bt.charged = true
@@ -350,7 +478,7 @@ local function onCommand(player, cmd)
 			{ text = ("%sは力をためている……！"):format(def.DisplayName), fx = { kind = "charge" } }
 		)
 		stamp(log, player)
-	else
+	elseif target then
 		local power = 1
 		if bt.charged then
 			bt.charged = false
@@ -360,31 +488,42 @@ local function onCommand(player, cmd)
 		end
 		local skill = power == 1 and pickEnemySkill(def) or nil
 		if skill then
-			enemySkill(player, def, skill, defending, log)
-			hp = player:GetAttribute("HP")
+			enemySkill(player, def, skill, defending[target.id], log, target)
 		else
-			local dmg = BattleCalc.physical(def.Atk * power, S.PlayerData.totalDef(player), rng)
-			if defending then
+			local dmg = BattleCalc.physical(def.Atk * power, target.def(), rng)
+			if defending[target.id] then
 				dmg = BattleCalc.defended(dmg)
 			end
-			hp = math.max(0, hp - dmg)
-			player:SetAttribute("HP", hp)
+			target.setHP(target.hp() - dmg)
 			table.insert(log, {
-				text = ("%sの攻撃！ %sは %d のダメージを受けた！"):format(def.DisplayName, name, dmg),
+				text = ("%sの攻撃！ %sは %d のダメージを受けた！"):format(
+					def.DisplayName,
+					target.name,
+					dmg
+				),
 				fx = { kind = "hitPlayer", amount = dmg, heavy = power > 1 },
 			})
 		end
-	end
-
-	-- ターンの終わり：毒などのダメージと、時間で治る状態
-	if hp > 0 then
-		S.States.endTurn(player, log)
-		hp = player:GetAttribute("HP")
 		stamp(log, player)
+		if target.hp() <= 0 then
+			table.insert(log, ("%sは力尽きた……"):format(target.name))
+			stamp(log, player)
+		end
 	end
 
-	if hp <= 0 then
-		table.insert(log, ("%sは力尽きた……"):format(name))
+	-- ターンの終わり：毒などのダメージと、時間で治る状態（いまは主人公だけ）
+	if player:GetAttribute("HP") > 0 then
+		local before = player:GetAttribute("HP")
+		S.States.endTurn(player, log)
+		stamp(log, player)
+		if before > 0 and player:GetAttribute("HP") <= 0 then
+			table.insert(log, ("%sは力尽きた……"):format(player.DisplayName))
+			stamp(log, player)
+		end
+	end
+
+	-- 全員倒れたら全滅
+	if #aliveUnits(player, bt) == 0 then
 		stamp(log, player) -- お金が減る前の数値
 		sendUpdate(player, bt, {})
 		Battle.finish(player, "lose", log)
@@ -399,6 +538,13 @@ end
 function Battle.getState(player)
 	local bt = battles[player]
 	return bt and { hp = bt.hp, turn = bt.turn, charged = bt.charged, type = bt.type } or nil
+end
+
+-- 敵が狙う人を決める（検証用。nil なら生きている人からランダム）
+function Battle.forceTarget(player, id)
+	if battles[player] then
+		battles[player].forceTarget = id
+	end
 end
 
 function Battle.setEnemyHP(player, hp)

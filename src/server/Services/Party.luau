@@ -138,6 +138,37 @@ function Party.add(player, id)
 	return true
 end
 
+-- 仲間に経験値を足す。レベルが上がったら値が上がって全回復し、上がった行と覚えた呪文の行を log に足す
+function Party.addExp(player, id, amount, log)
+	local m = Party.find(player, id)
+	if not m then
+		return
+	end
+	local def = DB.actors[m.Id]
+	local name = def.Name or m.Id
+	local before = Stats.skillsAt(def, m.Level)
+	m.Exp += amount
+	while m.Exp >= Stats.expToNext(def, m.Level) do
+		m.Exp -= Stats.expToNext(def, m.Level)
+		m.Level += 1
+		m.HP, m.MP = nil, nil -- 全回復
+		Party.sync(player)
+		table.insert(log, ("%sのレベルが %d に上がった！"):format(name, m.Level))
+		local known = {}
+		for _, sid in ipairs(before) do
+			known[sid] = true
+		end
+		for _, sid in ipairs(Stats.skillsAt(def, m.Level)) do
+			local sk = DB.skills[sid]
+			if not known[sid] and sk then
+				table.insert(log, ("%sは%sを覚えた！"):format(name, sk.Name))
+			end
+		end
+		before = Stats.skillsAt(def, m.Level)
+	end
+	Party.sync(player)
+end
+
 -- 仲間のレベルを 1 上げる（デバッグ用。経験値は 0 から。HP・MP は満タン）。新しいレベルを返す（いなければ nil）
 function Party.levelUp(player, id)
 	for _, m in ipairs(Party.list(player)) do

@@ -80,6 +80,7 @@ function Layout.apply()
 		cmdGrid.Parent = B.commands
 		B.commands.Size = UDim2.fromOffset(CMD_W, CMD_H)
 		B.commands.Position = UDim2.new(1, -MARGIN, 1, -MARGIN)
+		B.turnLabel.Position = UDim2.new(1, -MARGIN, 1, -MARGIN - CMD_H - 2)
 		-- メッセージは上（敵の名前の右）。高さの低い画面は 2 行にして、二人を映す真ん中を広く取る
 		local left = MARGIN * 2 + 320 * s
 		B.maxLines = size.Y < 420 and 2 or 3
@@ -103,6 +104,7 @@ function Layout.apply()
 		-- コマンドは縦1列。タブレットでも押しやすいよう1行 40px
 		B.commands.Size = UDim2.fromOffset(260, 236)
 		B.commands.Position = UDim2.new(1, -16, 1, -16)
+		B.turnLabel.Position = UDim2.new(1, -16, 1, -16 - 236 - 2)
 		-- メッセージは上（敵の名前の右）に 4 行
 		B.maxLines = 4
 		B.message.Size = UDim2.new(1, -(16 + 320 + 12 + 16), 0, 16 + math.ceil(24 * 1.15 * 4) + 4)

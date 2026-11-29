@@ -167,6 +167,10 @@ end
 function actions.state(player)
 	return S.Battle.getState(player)
 end
+-- 敵が狙う人を決める（nil で元に戻す）
+function actions.forceTarget(player, id)
+	S.Battle.forceTarget(player, id)
+end
 function actions.setEnemyHP(player, hp)
 	S.Battle.setEnemyHP(player, hp)
 end

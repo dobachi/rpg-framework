@@ -162,6 +162,15 @@ function actions.waitBattleReady(timeout)
 	return UI.BattleScreen.isReady()
 end
 
+-- 戦闘のコマンドを、画面で押したのと同じように一人分決める（仲間がいれば次の人へ）・いま選んでいる人
+function actions.battleChoose(cmd)
+	UI.BattleScreen.choose(cmd)
+	task.wait(0.2)
+	return UI.BattleScreen.turnState()
+end
+function actions.turnState()
+	return UI.BattleScreen.turnState()
+end
 -- 戦闘のメッセージを先に進める（画面を押したのと同じ）・進めた回数
 function actions.skip()
 	UI.BattleScreen.skip()
